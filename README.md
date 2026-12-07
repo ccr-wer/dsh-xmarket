@@ -55,10 +55,18 @@ dsh plugin --profile web add 'github:<owner>/dsh-xmarket'
 
 ## 默认来源
 
-- Claude 官方目录：`anthropics/claude-plugins-official`
-- WorkBuddy 社区镜像：`masx200/codebuddy-plugins-official`
+| 来源 | 类型 | 地址 |
+|---|---|---|
+| Claude 官方目录 | GitHub | `anthropics/claude-plugins-official` |
+| CodeBuddy 官方目录（GitHub 镜像） | GitHub | `masx200/codebuddy-plugins-official` |
+| CodeBuddy 官方市场 | ZIP | `download.codebuddy.cn/.../codebuddy-plugins-official-*.zip` |
+| CodeBuddy 团队市场 | ZIP | `download.codebuddy.cn/.../cb_teams_marketplace-*.zip` |
+| CodeBuddy 连接器市场 | ZIP | `download.codebuddy.ai/connector-agent-plugins/connector-plugins.zip` |
+| WorkBuddy 企微能力市场 | ZIP | `static.workbuddy.cn/wecom-skills/wecom-unified.zip` |
 
-第二个是社区镜像，不是 WorkBuddy 官方仓库；如果它失效，可以在面板里移除并添加自己的 `.codebuddy-plugin/marketplace.json` 地址。
+ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用；解压做了 zip-slip 防护，拒绝绝对路径与越界条目。GitHub 镜像那一条是社区镜像，不是官方仓库。
+
+此外，若本机装有 WorkBuddy，插件会从 WorkBuddy 自己的状态文件（`.workbuddy-ai/plugins/known_marketplaces.json`）自动探测其**内置目录市场**并作为本地源加入，不写死任何安装路径；没有安装 WorkBuddy 的机器会自动跳过。全部来源都可在面板里移除或用自己的地址替换。
 
 ## 导入前预览
 
