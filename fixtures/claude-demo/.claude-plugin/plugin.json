@@ -1,0 +1,8 @@
+{
+  "name": "demo-claude-plugin",
+  "version": "1.2.0",
+  "description": "Claude demo plugin for the bridge tests",
+  "license": "MIT",
+  "skills": ["./skills"],
+  "commands": ["./commands"]
+}

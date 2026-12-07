@@ -1,0 +1,19 @@
+{
+  "name": "demo-workbuddy-plugin",
+  "version": "0.4.0",
+  "description": "WorkBuddy demo plugin for the bridge tests",
+  "skills": ["./skills"],
+  "commands": ["./commands"],
+  "mcpServers": {
+    "demo-stdio": {
+      "command": "node",
+      "args": ["${CODEBUDDY_PLUGIN_ROOT}/server.js"],
+      "env": { "DEMO_TOKEN": "placeholder" }
+    },
+    "demo-remote": {
+      "type": "http",
+      "url": "https://example.test/mcp",
+      "headers": { "X-Demo": "1" }
+    }
+  }
+}
