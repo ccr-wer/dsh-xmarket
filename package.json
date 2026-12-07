@@ -1,6 +1,6 @@
 {
   "name": "dsh-xmarket",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "跨市场插件桥：把 Claude Code / WorkBuddy 插件市场的 Skills、Commands、Hooks 与 MCP 转换为 DSH Bundle",
   "keywords": [
     "dsh",
