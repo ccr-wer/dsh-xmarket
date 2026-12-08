@@ -85,6 +85,44 @@ ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用�
 - 卡片内「取消预览并清理下载缓存」→ `POST /xmarket/api/discard`，只删这一个条目对应的目录
 - 「插件来源」面板里的「清理全部预览缓存」→ `POST /xmarket/api/cache/clear`
 
+## 本地目录统一适配
+
+「来源与本地导入」里填任意本地目录，适配器会先识别布局再转换，四种形态统一走同一条转换链：
+
+| 布局 | 特征 | 处理方式 |
+|---|---|---|
+| `plugin` | 有 `plugin.json`（`.claude-plugin` / `.codebuddy-plugin` / 根目录） | 按清单声明收集 Skills / Commands / Agents / MCP / Hooks |
+| `standalone-skill` | 根目录直接放 `SKILL.md`，无清单 | 合成一个技能，目录整体作为资源（scripts / references 保留） |
+| `skills-dir` | 有 `skills/` 容器但无清单 | 收集其中的 `SKILL.md` |
+| `unknown` | 都不匹配 | 预览时如实报告，不生成包 |
+
+这带来一个实际用途：**WorkBuddy 技能市场里安装的云端技能也能导入 DSH**。云端技能安装后会在 `~/.workbuddy-ai/skills/<名称>/` 落成一个完整目录（SKILL.md + scripts + references），其中相当一部分只调用自身的 shell/Python 脚本、不依赖 WorkBuddy 专有运行时，因此可以直接转换并在 DSH 中执行。填入该目录即可。
+
+导入时会自动剔除 WorkBuddy 写入的私有元数据（`_skillhub_meta.json`、`_user_meta.json`、`__MACOSX`），它们含本机绝对路径和 CDN 地址，不会进入生成的 bundle。转换产物的 `resourcePath` 指向内容根目录，确保技能的脚本与参考资料可被运行时定位。
+
+### 本地技能自动进目录
+
+不需要手填路径：插件在运行时会探测各 Agent 的标准技能目录，把其中每个带 `SKILL.md` 的子目录扫描成独立的目录条目，和远端市场条目一起出现在列表里（卡片上标「本地技能」）。内置候选：
+
+| Agent | 目录 | 说明 |
+|---|---|---|
+| WorkBuddy 国际服 | `~/.workbuddy-ai/skills/` | 带 `-ai` 后缀 |
+| WorkBuddy 国服 | `~/.workbuddy/skills/` | 无后缀 |
+| Claude Code | `~/.claude/skills/` | |
+| 通用 | `~/.agents/skills/` | |
+| Codex | `~/.codex/skills/` | |
+| Qoder | `~/.qoder/skills/` | |
+
+以后接入新 Agent 只需往 `LOCAL_SKILL_CANDIDATES` 加一行。任一目录不存在或为空就跳过，不影响其余来源；来源 id 用完整路径哈希，避免 `~/.workbuddy` 与 `~/.workbuddy-ai` 这类相似路径撞车。
+
+于是流程简化为：
+
+1. 在 Agent 里装好技能（如 WorkBuddy 技能市场的云端技能）
+2. 打开 DSH 设置页，点一次「刷新目录」
+3. 在搜索框输技能名 → 点「预览」→「安装」
+
+自定义目录可用 `DSH_XMARKET_LOCAL_SKILL_DIRS` 环境变量添加（多个路径用 `;` 或 `|` 分隔），它是**追加**而非替换，标准候选仍会探测。
+
 两者都只作用于 `cache/` 和 `work/`，已安装的 Bundle 在 `packages/` 下有完整副本，不受影响；清理后再次预览会重新下载。删除路径会校验必须位于这两个目录内，且不能是目录本身。
 
 ## 诊断
@@ -105,10 +143,17 @@ ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用�
 生态里已有的项目，避免重复造轮子：
 
 - `dsh-market/dsh-market`：DSH 原生插件市场，12,000+ 条目，只收 DSH 原生包；
-- `Bcy2020/dsh-cc-ecosystem`：只读挂载本地 `.claude/` 到 DSH，运行时解析，不产 Bundle；
-- `kirkchinese/harness-forge-adapters`：逐个手工移植 Claude/Codex/OpenCode 插件，不复制原插件。
+- **`Ultmebius/universal-plugin-hub`**：思路最接近本项目。内置官方 Claude 目录，支持添加 Claude/Codex marketplace 与 Git 源、上传插件包，转换 Skills/Commands/Agents/MCP/Hooks/LSP，还提供 `@` 按需加载与 MCP 工具级开关。但它只识别 `.claude-plugin` / `.codex-plugin` 清单，**不支持 WorkBuddy/CodeBuddy 的 `.codebuddy-plugin` 格式**，也不自动拉取 zip CDN 市场；能力是同步到 DSH 原生 skills 目录，而非产出独立 Bundle。
+- `biedongbin/dsh-claude-compat`：桥接本机 `.claude/` 配置，带插件管理界面；运行时读取，不产出 Bundle；
+- `CleverC2200/dsh-agent-manage`：按 Agent 管理配置，明确「read in place, without converting manifests」，与批量转换路线不同；
+- `Bcy2020/dsh-cc-ecosystem`、`cnzgray/dsh-claude-marketplace-bridge`、`kirkchinese/harness-forge-adapters`：分别是本地挂载、读 `installed_plugins.json` 挂载、逐插件手工移植。
 
-本项目的差异点：把**远端市场**当数据源，批量解析并生成**可安装的静态 Bundle**，且覆盖 WorkBuddy/CodeBuddy 格式。
+「跨生态导入」这个概念本身并不独特——`universal-plugin-hub` 在 Claude/Codex 一侧做得更完整。本项目的差异在四处：
+
+1. **WorkBuddy/CodeBuddy 的 `.codebuddy-plugin` 市场格式**（上述项目都只认 Claude/Codex）；
+2. **自动拉取 `download.codebuddy.cn` / `static.workbuddy.cn` 的 zip CDN 市场**，零依赖解析；
+3. **编译时快照产出独立可分发 Bundle**，可版本化、审计、回滚；
+4. **运行时探测本机 WorkBuddy 内置市场**，不硬编码安装路径。
 
 ## 致谢
 
