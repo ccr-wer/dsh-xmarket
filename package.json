@@ -39,7 +39,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test tests/run.mjs",
     "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/core/convert.js && node --check lib/core/marketplace.js && node --check lib/core/layout.js && node --check lib/core/util.js"
   }
 }

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { analyzePlugin, bundleNameForEntry, convertPlugin, inspectPlugin } from '../lib/core/convert.js'
 import { makeSource, normalizeEntry } from '../lib/core/marketplace.js'
 import { readJson } from '../lib/core/util.js'
 
-const here = resolve(import.meta.dirname, '..')
+const here = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 function entryFor(name, sourceId = 'test-source') {
   return {
