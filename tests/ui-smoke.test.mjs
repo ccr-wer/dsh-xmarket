@@ -108,6 +108,33 @@ const PREVIEW = {
   },
 }
 
+
+// A live (account) catalogue: the snapshot is empty and the panel holds one page.
+function liveStatesFor({ entries = [], categories = [], total = 222, view = 'qoder', snapshot = [], liveCounts = { plugin: 222, skill: 19577, connector: 161 } } = {}) {
+  return [
+    {
+      phase: 'ready',
+      error: '',
+      data: {
+        sources: [{
+          id: 'qoder-official',
+          label: 'Qoder 官方市场（账号目录）',
+          status: 'ok',
+          count: 19799,
+          input: 'qoder://plugins',
+          live: true,
+          liveCounts: liveCounts,
+        }],
+        entries: snapshot,
+      },
+    },
+    '', '', 'all', '', '', 'auto', '', false, false, {}, 40, false, {},
+    view, 'plugin', '', '', 1,
+    { kind: 'plugin', kindLabel: '插件', page: 1, pageSize: 24, total, pageCount: 93, entries, categories },
+    false, '',
+  ]
+}
+
 const failures = []
 function check(name, ok, detail) {
   if (ok) console.log('  ok   ' + name)
@@ -169,6 +196,54 @@ check('已安装的卡片不提供取消预览', !installedPreview.text.includes
 
 const failing = render(statesFor({ items: 1, preview: { e0: { phase: 'error', error: '下载失败：仓库不存在' } } }))
 check('预览失败显示在卡片内', failing.text.includes('下载失败：仓库不存在'))
+
+
+const live = render(liveStatesFor({
+  entries: [{
+    id: 'qoder-official:plugin:alpha',
+    name: 'alpha',
+    displayName: 'Alpha Plugin',
+    description: 'demo',
+    market: 'qoder',
+    components: { skills: 0, commands: 0, agents: 0, hooks: 0, mcp: 0 },
+    importable: true,
+    installed: false,
+    mcpAvailable: false,
+    onlyMcp: false,
+    reason: '',
+    repoUrl: '',
+  }],
+  categories: [{ code: 'Coding', label: '代码开发', count: 45 }],
+}))
+check('Qoder 与来源共用一个筛选行', live.text.includes('全部 Claude WorkBuddy Qoder'))
+check('可导入选项已移除', !live.text.includes('可导入'))
+check('在线目录类型计数', live.text.includes('技能 19577') && live.text.includes('MCP 161'))
+check('在线视图不显示快照搜索框', !live.text.includes('搜索快照目录'))
+check('在线目录展示分类与计数', live.text.includes('代码开发 45'))
+check('在线目录展示分页信息', live.text.includes('共 222 条'))
+check('在线目录渲染条目卡片', live.text.includes('Alpha Plugin'))
+check('在线目录提供翻页按钮', live.text.includes('上一页') && live.text.includes('下一页'))
+
+// Regression: Claude / WorkBuddy entries must stay reachable behind the snapshot tab.
+const liveSnapshot = render(liveStatesFor({
+  view: 'snapshot',
+  snapshot: [{
+    id: 'claude-official:demo',
+    name: 'demo',
+    displayName: 'Claude Demo',
+    description: 'demo',
+    market: 'claude',
+    components: { skills: 1, commands: 0, agents: 0, hooks: 0, mcp: 0 },
+    importable: true,
+    installed: false,
+    mcpAvailable: false,
+    onlyMcp: false,
+    reason: '',
+    repoUrl: '',
+  }],
+}))
+check('快照标签仍渲染 Claude/WorkBuddy 条目', liveSnapshot.text.includes('Claude Demo'))
+check('快照视图不渲染在线目录控件', !liveSnapshot.text.includes('在 Qoder 目录里搜索'))
 
 const styleText = JSON.stringify(errored.styles)
 check('改用 label-primary 体系', styleText.includes('--dsw-alias-label-primary') && !styleText.includes('--dsw-alias-text-primary'))

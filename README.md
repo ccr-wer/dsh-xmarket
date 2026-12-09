@@ -1,6 +1,6 @@
 # dsh-xmarket
 
-在 DeepSeek Harness（DSH）的「设置 → 插件」里增加一个「跨市场插件」页，用来浏览 Claude Code 和 WorkBuddy 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
+在 DeepSeek Harness（DSH）的「设置 → 插件」里增加一个「跨市场插件」页，用来浏览 Claude Code、WorkBuddy 和 Qoder 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
 
 当前范围刻意不包含：
 
@@ -9,7 +9,7 @@
 
 ## 它做什么
 
-1. 读取 `.claude-plugin/marketplace.json`、`.codebuddy-plugin/marketplace.json` 或 `.workbuddy-plugin/marketplace.json`；
+1. 读取 `.claude-plugin/marketplace.json`、`.codebuddy-plugin/marketplace.json`、`.workbuddy-plugin/marketplace.json` 或 `.qoder-plugin/marketplace.json`；
 2. 统一成一份目录：来源、版本、许可证、组件、是否只含 MCP、是否可导入；
 3. 按需下载插件内容，解析 `plugin.json`、`SKILL.md`、`commands/*.md`、`hooks/hooks.json`、`.mcp.json`；
 4. 生成一个独立的 DSH Bundle：
@@ -63,8 +63,37 @@ dsh plugin --profile web add 'github:<owner>/dsh-xmarket'
 | CodeBuddy 团队市场 | ZIP | `download.codebuddy.cn/.../cb_teams_marketplace-*.zip` |
 | CodeBuddy 连接器市场 | ZIP | `download.codebuddy.ai/connector-agent-plugins/connector-plugins.zip` |
 | WorkBuddy 企微能力市场 | ZIP | `static.workbuddy.cn/wecom-skills/wecom-unified.zip` |
+| Qoder 官方市场（账号目录） | Qoder API | `qoder://plugins`（需本机 Qoder 登录态，插件 222 / 技能 19,577） |
 
 ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用；解压做了 zip-slip 防护，拒绝绝对路径与越界条目。GitHub 镜像那一条是社区镜像，不是官方仓库。
+
+Qoder 有两套目录，别搞混：
+
+- 公开的 `qoder.com/apphub/api/v1/marketplace/marketplace.json` 只是**精选快照**（当前 31 条，其中 30 条在线上全量里也能找到）；
+- 客户端真正渲染的是分页接口 `/apphub/api/v1/plugins`（当前 **222** 条、14 个分类），需要账号 token，匿名一律 401。
+
+所以默认源用 `qoder://plugins` 走账号目录：运行时从 `~/.dsh/dsh-workbuddy-qoder-global.json` / `-cn.json` 读取登录态（`expiresAt` 已过期的跳过），token 只用于发请求，**不写入 `sources.json`、不进 catalog、不进生成的 bundle**。也可以用环境变量覆盖：`DSH_XMARKET_QODER_TOKEN` 直接给 token，`DSH_XMARKET_QODER_API` 换接口域名，`DSH_XMARKET_QODER_AUTH_FILES` 指定别处的登录态文件（`;` 或 `|` 分隔）。拿不到登录态时该来源显示一条明确的错误，不影响其它来源。
+
+### 在线目录：分类、搜索、分页
+
+19,577 个技能不可能一次性塞进目录文件，所以 Qoder 这一路是**在线查询**而不是快照：来源本身不往 `catalog.json` 写任何条目（只记总数），面板里另开一块「Qoder 在线目录」，每次只取一页。
+
+| 能力 | 实现 |
+|---|---|
+| 类型切换 | 插件（222）/ 技能（19,577）/ MCP（161，桌面端可用部分） |
+| 分类 | `GET /apphub/api/v1/extensions/categories?extension_type=<kind>&include_count=true`，返回 14 / 19 个分类及计数，点一下带上 `category` / `category_v2` 参数重新查询 |
+| 搜索 | 服务端 `keyword`，不用把全量拉到本地过滤 |
+| 分页 | `pagination.current_page` / `pagination.page_size`，面板底部显示「第 x / y 页 · 共 N 条」 |
+
+面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Qoder`（点 Qoder 进在线目录，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。分类 chips 单行横向滚动，两端有箭头按钮，不会把下面的内容顶出首屏。
+
+对应接口是 `GET /xmarket/api/qoder?kind=plugin|skill&page=1&keyword=&category=`。因为在线条目不进目录，安装/预览时前端会把该条目本身回传，服务端只接受「属于在线来源、且下载地址是 http(s) 归档」的条目。
+
+技能包解压后通常是 `skills/<名>/SKILL.md` 或单层 `<名>/SKILL.md`，走 `standalone-skill` 布局，转换结果就是一个 DSH 技能；技能名与插件名可能重复，所以 Bundle 名对技能额外加 `-skill` 后缀。
+
+Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`download_url` + `extra.package_metadata.file_hash` 就是 sha256）。这类条目按需下载到 `cache/archives/<插件名>/`，先校验 sha256 再解压；若归档把所有内容套在一层目录里，会自动下钻到真正的插件根目录。清单里的 `npm` 与 `command` 来源仍然拒绝——前者要在宿主机跑包管理器，后者直接执行 shell 命令，都不适合在导入流程里静默完成。
+
+同一套接口下还有 **19,577 个技能**和 **349 个连接器（远端 MCP）**。技能需要分页 + 服务端搜索才不会把列表淹掉，已接。连接器用 `clients=qoderapp` 过滤后是 **161 个**桌面端可用项，也接进来了——但它们是**远端 MCP**，不是可下载的插件包：条目直接映射成 MCP-only 的内联插件（`mcpServers`），走同一套预览/安装链路，Bundle 名加 `-mcp` 后缀。**大部分需要 OAuth 或 API Key**（抽样 100 个里 81 个 OAuth、16 个 api_key），DSH 的 mcp-manager 不支持 OAuth 流程，所以卡片描述里会标出限制；能不能真正连上取决于 DSH 侧的凭据支持。
 
 此外，若本机装有 WorkBuddy，插件会从 WorkBuddy 自己的状态文件（`.workbuddy-ai/plugins/known_marketplaces.json`）自动探测其**内置目录市场**并作为本地源加入，不写死任何安装路径；没有安装 WorkBuddy 的机器会自动跳过。全部来源都可在面板里移除或用自己的地址替换。
 
@@ -87,11 +116,11 @@ ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用�
 
 ## 本地目录统一适配
 
-「来源与本地导入」里填任意本地目录，适配器会先识别布局再转换，四种形态统一走同一条转换链：
+「来源与本地导入」里填任意本地目录，适配器会先识别布局再转换，四种形态统一走同一条转换链（Qoder 已安装插件的版本目录，如 `~/.qoder/plugins/cache/qoder-marketplace/office-docx/0.4.0`，也可以直接填）：
 
 | 布局 | 特征 | 处理方式 |
 |---|---|---|
-| `plugin` | 有 `plugin.json`（`.claude-plugin` / `.codebuddy-plugin` / 根目录） | 按清单声明收集 Skills / Commands / Agents / MCP / Hooks |
+| `plugin` | 有 `plugin.json`（`.claude-plugin` / `.codebuddy-plugin` / `.qoder-plugin` / 根目录） | 按清单声明收集 Skills / Commands / Agents / MCP / Hooks |
 | `standalone-skill` | 根目录直接放 `SKILL.md`，无清单 | 合成一个技能，目录整体作为资源（scripts / references 保留） |
 | `skills-dir` | 有 `skills/` 容器但无清单 | 收集其中的 `SKILL.md` |
 | `unknown` | 都不匹配 | 预览时如实报告，不生成包 |
@@ -148,12 +177,13 @@ ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用�
 - `CleverC2200/dsh-agent-manage`：按 Agent 管理配置，明确「read in place, without converting manifests」，与批量转换路线不同；
 - `Bcy2020/dsh-cc-ecosystem`、`cnzgray/dsh-claude-marketplace-bridge`、`kirkchinese/harness-forge-adapters`：分别是本地挂载、读 `installed_plugins.json` 挂载、逐插件手工移植。
 
-「跨生态导入」这个概念本身并不独特——`universal-plugin-hub` 在 Claude/Codex 一侧做得更完整。本项目的差异在四处：
+「跨生态导入」这个概念本身并不独特——`universal-plugin-hub` 在 Claude/Codex 一侧做得更完整。本项目的差异在五处：
 
-1. **WorkBuddy/CodeBuddy 的 `.codebuddy-plugin` 市场格式**（上述项目都只认 Claude/Codex）；
+1. **WorkBuddy/CodeBuddy 的 `.codebuddy-plugin` 与 Qoder 的 `.qoder-plugin` 市场格式**（上述项目都只认 Claude/Codex）；
 2. **自动拉取 `download.codebuddy.cn` / `static.workbuddy.cn` 的 zip CDN 市场**，零依赖解析；
-3. **编译时快照产出独立可分发 Bundle**，可版本化、审计、回滚；
-4. **运行时探测本机 WorkBuddy 内置市场**，不硬编码安装路径。
+3. **按需下载并校验 `source: archive` 插件归档**（Qoder 的清单全部是这种），sha256 不符直接拒绝；
+4. **编译时快照产出独立可分发 Bundle**，可版本化、审计、回滚；
+5. **运行时探测本机 WorkBuddy 内置市场**，不硬编码安装路径。
 
 ## 致谢
 
