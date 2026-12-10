@@ -79,7 +79,10 @@ function statesFor({ items = 100, visible = 40, errors = {}, preview = {}, insta
         entries: makeEntries(items, installed),
       },
     },
-    '', '', 'all', '', '', 'auto', '', false, false, errors, visible, false, preview,
+    '',
+    '', 'all', '', '', 'auto', '', false, false, errors, visible, false, preview,
+    'snapshot', 'plugin', '', '', 1, null, false, '',
+    '', '', false, {}, false,
   ]
 }
 
@@ -132,6 +135,25 @@ function liveStatesFor({ entries = [], categories = [], total = 222, view = 'qod
     view, 'plugin', '', '', 1,
     { kind: 'plugin', kindLabel: '插件', page: 1, pageSize: 24, total, pageCount: 93, entries, categories },
     false, '',
+    '', '', false, {}, false,
+  ]
+}
+
+// The management view: bundles on disk, one of them no longer registered.
+function installedStatesFor({ view = 'installed', items = [], entries = [], query = '', open = '', cleanConfirm = false, updates = {} } = {}) {
+  return [
+    {
+      phase: 'ready',
+      error: '',
+      data: {
+        sources: [{ id: 's1', label: 'demo source', status: 'ok', count: 0, input: 'owner/repo' }],
+        entries: entries,
+        installedBundles: items,
+      },
+    },
+    '', '', 'all', '', '', 'auto', '', false, false, {}, 40, false, {},
+    view, 'plugin', '', '', 1, null, false, '',
+    query, open, cleanConfirm, updates, false,
   ]
 }
 
@@ -244,6 +266,98 @@ const liveSnapshot = render(liveStatesFor({
 }))
 check('快照标签仍渲染 Claude/WorkBuddy 条目', liveSnapshot.text.includes('Claude Demo'))
 check('快照视图不渲染在线目录控件', !liveSnapshot.text.includes('在 Qoder 目录里搜索'))
+
+// Management view: one registered bundle, one leftover directory.
+const UNITY_ENTRY = {
+  id: 'claude-official:unity',
+  name: 'unity',
+  displayName: 'Unity',
+  description: 'demo',
+  market: 'claude',
+  version: '0.2.0',
+  components: { skills: 33, commands: 0, agents: 0, hooks: 0, mcp: 0 },
+  importable: true,
+  installed: false,
+  mcpAvailable: false,
+  onlyMcp: false,
+  reason: '',
+  repoUrl: '',
+}
+const INSTALLED_ITEMS = [
+  {
+    bundle: 'dsh-xmarket-claude-official-unity', name: 'unity', market: 'claude', version: '0.1.9-beta',
+    registered: false, skills: 33, commands: 0, agents: 0, hooks: 0, mcp: 0, mcpEnabled: 0, mcpExcluded: 0,
+    mcpServers: [], generatedAt: '2026-12-10T13:08:51.557Z', sourceEntryId: 'claude-official:unity',
+    packageDir: 'C:/Users/demo/.dsh/xmarket/packages/claude-official-unity',
+    skillNames: ['2d-pixel-perfect', 'build-gtk'],
+  },
+  {
+    bundle: 'dsh-xmarket-qoder-official-ai-websearch-expert', name: 'ai-websearch-expert', market: 'qoder', version: '1.0.0',
+    registered: true, skills: 3, commands: 0, agents: 0, hooks: 0, mcp: 1, mcpEnabled: 1, mcpExcluded: 0,
+    mcpServers: ['web-search'], generatedAt: '2026-12-09T12:26:34.203Z', sourceEntryId: 'qoder-official:ai-websearch-expert',
+    packageDir: 'C:/Users/demo/.dsh/xmarket/packages/qoder-official-ai-websearch-expert',
+    skillNames: ['web-search'],
+  },
+]
+
+const installedView = render(installedStatesFor({
+  items: INSTALLED_ITEMS,
+  entries: [UNITY_ENTRY],
+  open: 'dsh-xmarket-claude-official-unity',
+}))
+check('已安装作为第五个筛选项并带数量', installedView.text.includes('已安装 2'))
+check('已安装视图列出 Bundle', installedView.text.includes('unity') && installedView.text.includes('ai-websearch-expert'))
+check('区分已注册与残留目录', installedView.text.includes('已注册') && installedView.text.includes('未注册 · 残留目录'))
+check('统计已注册与残留数量', installedView.text.includes('共 2 个 Bundle · 已注册 1 · 残留 1'))
+check('提供清理未注册残留入口', installedView.text.includes('清理未注册残留 1'))
+check('可回目录重新导入', installedView.text.includes('重新导入'))
+check('已注册项可卸载', installedView.text.includes('卸载'))
+check('残留项可单独清理目录', installedView.text.includes('清理目录'))
+check('明细列出技能名', installedView.text.includes('2d-pixel-perfect'))
+check('明细给出 Bundle 目录', installedView.text.includes('packages/claude-official-unity'))
+check('明细给出来源条目', installedView.text.includes('claude-official:unity'))
+check('已安装视图不渲染快照搜索框', !installedView.text.includes('搜索快照目录'))
+
+const cleaning = render(installedStatesFor({ items: INSTALLED_ITEMS, cleanConfirm: true }))
+check('清理残留需要二次确认', cleaning.text.includes('确认清理 1 个未注册目录') && cleaning.text.includes('取消'))
+
+const installedSnapshot = render(installedStatesFor({ view: 'snapshot', items: INSTALLED_ITEMS, entries: [UNITY_ENTRY] }))
+check('切回快照视图仍显示目录条目', installedSnapshot.text.includes('Unity'))
+check('快照视图不渲染已安装明细', !installedSnapshot.text.includes('Bundle 目录'))
+
+const QODER_LIVE = {
+  id: 'qoder-official:plugin:ai-websearch-expert',
+  name: 'ai-websearch-expert',
+  displayName: 'AI Web Search',
+  description: 'demo',
+  market: 'qoder',
+  version: '1.0.0',
+  components: { skills: 3, commands: 0, agents: 0, hooks: 0, mcp: 1 },
+  importable: true,
+  installed: true,
+  mcpAvailable: true,
+  onlyMcp: false,
+  reason: '',
+  repoUrl: '',
+}
+
+const settled = render(installedStatesFor({
+  items: [INSTALLED_ITEMS[1]],
+  updates: { 'dsh-xmarket-qoder-official-ai-websearch-expert': QODER_LIVE },
+  open: 'dsh-xmarket-qoder-official-ai-websearch-expert',
+}))
+const settledHits = (settled.text.match(/重新导入/g) || []).length
+check('已注册且版本一致时主按钮不再显示重新导入', settledHits === 1)
+check('注册成功后仍可在明细里覆盖安装', settled.text.includes('重新导入并覆盖当前安装'))
+
+const updatable = render(installedStatesFor({
+  items: [INSTALLED_ITEMS[1]],
+  updates: {
+    'dsh-xmarket-qoder-official-ai-websearch-expert': Object.assign({}, QODER_LIVE, { version: '2.0.0' }),
+  },
+}))
+check('在线来源有新版本时提示更新', updatable.text.includes('更新到 v2.0.0'))
+
 
 const styleText = JSON.stringify(errored.styles)
 check('改用 label-primary 体系', styleText.includes('--dsw-alias-label-primary') && !styleText.includes('--dsw-alias-text-primary'))
