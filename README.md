@@ -1,6 +1,6 @@
 # dsh-xmarket
 
-在 DeepSeek Harness（DSH）的「设置 → 插件」里增加一个「跨市场插件」页，用来浏览 Claude Code、WorkBuddy 和 Qoder 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
+在 DeepSeek Harness（DSH）的「设置」里增加一个「跨市场插件」分区，用来浏览 Claude Code、WorkBuddy 和 Qoder 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
 
 当前范围刻意不包含：
 
@@ -51,7 +51,9 @@ dsh plugin --profile web add /absolute/path/to/dsh-xmarket
 dsh plugin --profile web add 'github:<owner>/dsh-xmarket'
 ```
 
-安装后重启 DSH，打开「设置 → 插件」，会看到「跨市场插件」标签页。
+安装后重启 DSH，打开「设置」，左侧会多出「跨市场插件」一项。
+
+> DSH 0.3.0-rc.1 删除了 `settings.plugins.tab`（连同「设置 → 内置插件」整页），第三方面板改为挂在 `settings.section` 上。本插件同时注册两个挂载点：新版走 `settings.section`，老版本仍走 `settings.plugins.tab`，不存在的 slot 不会触发，所以两边都能正常显示。
 
 ## 默认来源
 

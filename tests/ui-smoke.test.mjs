@@ -165,6 +165,25 @@ function check(name, ok, detail) {
 
 console.log('ui-smoke')
 
+// Where the panel mounts. DSH 0.3.0-rc.1 removed `settings.plugins.tab` and mounts
+// third-party panels as `settings.section` entries instead; both are registered so
+// either build finds one. This guards against the panel silently disappearing again.
+{
+  const mod = load().factory(() => ({ createElement() {} }))
+  const injected = []
+  const registered = []
+  mod.apply({
+    slots: {
+      inject(name, register) { injected.push(name); register() },
+      register(meta) { registered.push(meta.name + ':' + meta.id); return () => {} },
+    },
+  })
+  check('注入 settings.section（0.3.0+ 挂载点）', injected.includes('settings.section'), injected.join(','))
+  check('保留 settings.plugins.tab（旧版兼容）', injected.includes('settings.plugins.tab'), injected.join(','))
+  check('注册项 id 为 xmarket', registered.every(item => item.endsWith(':xmarket')), registered.join(','))
+  check('注册了 settings.section 条目', registered.includes('settings.section:xmarket'))
+}
+
 const paged = render(statesFor({ items: 100, visible: 40 }))
 const cardCount = (paged.text.match(/Plugin \d+/g) || []).length
 check('分页只渲染 40 张卡片', cardCount === 40, '实际 ' + cardCount)

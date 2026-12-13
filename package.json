@@ -1,6 +1,6 @@
 {
   "name": "dsh-xmarket",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "跨市场插件桥：把 Claude Code / WorkBuddy 插件市场的 Skills、Commands、Hooks 与 MCP 转换为 DSH Bundle",
   "keywords": [
     "dsh",
@@ -12,6 +12,14 @@
     "cross-market"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ccr-wer/dsh-xmarket.git"
+  },
+  "homepage": "https://github.com/ccr-wer/dsh-xmarket#readme",
+  "bugs": {
+    "url": "https://github.com/ccr-wer/dsh-xmarket/issues"
+  },
   "type": "module",
   "main": "lib/index.js",
   "exports": {
