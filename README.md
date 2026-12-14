@@ -1,6 +1,6 @@
 # dsh-xmarket
 
-在 DeepSeek Harness（DSH）的「设置」里增加一个「跨市场插件」分区，用来浏览 Claude Code、WorkBuddy 和 Qoder 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
+在 DeepSeek Harness（DSH）的「设置」里增加一个「跨市场插件」分区，用来浏览 Claude Code、WorkBuddy、Qoder 和 Cursor 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
 
 当前范围刻意不包含：
 
@@ -9,7 +9,7 @@
 
 ## 它做什么
 
-1. 读取 `.claude-plugin/marketplace.json`、`.codebuddy-plugin/marketplace.json`、`.workbuddy-plugin/marketplace.json` 或 `.qoder-plugin/marketplace.json`；
+1. 读取 `.claude-plugin/marketplace.json`、`.codebuddy-plugin/marketplace.json`、`.workbuddy-plugin/marketplace.json`、`.qoder-plugin/marketplace.json` 或 `.cursor-plugin/marketplace.json`；
 2. 统一成一份目录：来源、版本、许可证、组件、是否只含 MCP、是否可导入；
 3. 按需下载插件内容，解析 `plugin.json`、`SKILL.md`、`commands/*.md`、`hooks/hooks.json`、`.mcp.json`；
 4. 生成一个独立的 DSH Bundle：
@@ -66,8 +66,11 @@ dsh plugin --profile web add 'github:<owner>/dsh-xmarket'
 | CodeBuddy 连接器市场 | ZIP | `download.codebuddy.ai/connector-agent-plugins/connector-plugins.zip` |
 | WorkBuddy 企微能力市场 | ZIP | `static.workbuddy.cn/wecom-skills/wecom-unified.zip` |
 | Qoder 官方市场（账号目录） | Qoder API | `qoder://plugins`（需本机 Qoder 登录态，插件 222 / 技能 19,577） |
+| Cursor 官方目录 | GitHub | `cursor/plugins`（`.cursor-plugin/marketplace.json`，当前 331 条） |
 
 ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用；解压做了 zip-slip 防护，拒绝绝对路径与越界条目。GitHub 镜像那一条是社区镜像，不是官方仓库。
+
+Cursor 仓库里有两份清单：`.claude-plugin/marketplace.json` 只有 2 条，`.cursor-plugin/marketplace.json` 才是全量（当前 331 条）。所以 Cursor 是独立市场类型，固定优先读 `.cursor-plugin`，不会被 Claude 路径抢先。Cursor 的 `source` 是裸相对路径（`teaching`、`third_party/agentline`），与 Claude 的 `./plugins/foo` 不同，两套写法都按市场仓库根目录解析；`rules/` 是 Cursor 专有目录，当前原样保留在 `content/`，不映射成 Skills。
 
 Qoder 有两套目录，别搞混：
 
@@ -87,7 +90,7 @@ Qoder 有两套目录，别搞混：
 | 搜索 | 服务端 `keyword`，不用把全量拉到本地过滤 |
 | 分页 | `pagination.current_page` / `pagination.page_size`，面板底部显示「第 x / y 页 · 共 N 条」 |
 
-面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。分类 chips 单行横向滚动，两端有箭头按钮，不会把下面的内容顶出首屏。
+面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Cursor / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。分类 chips 单行横向滚动，两端有箭头按钮，不会把下面的内容顶出首屏。
 
 ### 已安装管理
 
