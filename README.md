@@ -79,18 +79,20 @@ Qoder 有两套目录，别搞混：
 
 所以默认源用 `qoder://plugins` 走账号目录：运行时从 `~/.dsh/dsh-workbuddy-qoder-global.json` / `-cn.json` 读取登录态（`expiresAt` 已过期的跳过），token 只用于发请求，**不写入 `sources.json`、不进 catalog、不进生成的 bundle**。也可以用环境变量覆盖：`DSH_XMARKET_QODER_TOKEN` 直接给 token，`DSH_XMARKET_QODER_API` 换接口域名，`DSH_XMARKET_QODER_AUTH_FILES` 指定别处的登录态文件（`;` 或 `|` 分隔）。拿不到登录态时该来源显示一条明确的错误，不影响其它来源。
 
-### 在线目录：分类、搜索、分页
+### 在线目录：搜索、分页、模型检索
 
 19,577 个技能不可能一次性塞进目录文件，所以 Qoder 这一路是**在线查询**而不是快照：来源本身不往 `catalog.json` 写任何条目（只记总数），面板里另开一块「Qoder 在线目录」，每次只取一页。
 
 | 能力 | 实现 |
 |---|---|
 | 类型切换 | 插件（222）/ 技能（19,577）/ MCP（161，桌面端可用部分） |
-| 分类 | `GET /apphub/api/v1/extensions/categories?extension_type=<kind>&include_count=true`，返回 14 / 19 个分类及计数，点一下带上 `category` / `category_v2` 参数重新查询 |
 | 搜索 | 服务端 `keyword`，不用把全量拉到本地过滤 |
 | 分页 | `pagination.current_page` / `pagination.page_size`，面板底部显示「第 x / y 页 · 共 N 条」 |
+| 分类筛选 | **面板里已移除**；改由会话模型通过 `xmarket_search` 传 `kind` / `market` / `query` 检索，见「会话模型检索工具」 |
 
-面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Cursor / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。分类 chips 单行横向滚动，两端有箭头按钮，不会把下面的内容顶出首屏。
+上游仍提供 `GET /apphub/api/v1/extensions/categories?extension_type=<kind>&include_count=true`（14 / 19 个分类及计数），服务端按需查询时保留 `category` 参数，但设置页不再拉取分类计数，也不渲染分类 chips。
+
+面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Cursor / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。
 
 ### 已安装管理
 
@@ -108,7 +110,7 @@ Qoder 有两套目录，别搞混：
 - 清理只处理 `packages/` 的直接子目录、只认带 `xmarket-meta.json` 且包名以 `dsh-xmarket-` 开头的目录，并拒绝符号链接；宿主读取失败时直接报错取消，不会把正常安装误判成残留。
 - 在线目录（Qoder）的条目不在 `catalog.json` 里，管理视图会按 `sourceEntryId` 回查账号目录（`POST /xmarket/api/installed/lookup`，按名称取一页），所以 Qoder 的 Bundle 同样能检查更新和重新导入；登录态失效时只是不显示更新入口，不影响列表。
 
-对应接口是 `GET /xmarket/api/qoder?kind=plugin|skill&page=1&keyword=&category=`。因为在线条目不进目录，安装/预览时前端会把该条目本身回传，服务端只接受「属于在线来源、且下载地址是 http(s) 归档」的条目。
+对应接口是 `GET /xmarket/api/qoder?kind=plugin|skill&page=1&keyword=`。因为在线条目不进目录，安装/预览时前端会把该条目本身回传，服务端只接受「属于在线来源、且下载地址是 http(s) 归档」的条目。
 
 技能包解压后通常是 `skills/<名>/SKILL.md` 或单层 `<名>/SKILL.md`，走 `standalone-skill` 布局，转换结果就是一个 DSH 技能；技能名与插件名可能重复，所以 Bundle 名对技能额外加 `-skill` 后缀。
 
@@ -117,6 +119,20 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 同一套接口下还有 **19,577 个技能**和 **349 个连接器（远端 MCP）**。技能需要分页 + 服务端搜索才不会把列表淹掉，已接。连接器用 `clients=qoderapp` 过滤后是 **161 个**桌面端可用项，也接进来了——但它们是**远端 MCP**，不是可下载的插件包：条目直接映射成 MCP-only 的内联插件（`mcpServers`），走同一套预览/安装链路，Bundle 名加 `-mcp` 后缀。**大部分需要 OAuth 或 API Key**（抽样 100 个里 81 个 OAuth、16 个 api_key），DSH 的 mcp-manager 不支持 OAuth 流程，所以卡片描述里会标出限制；能不能真正连上取决于 DSH 侧的凭据支持。
 
 此外，若本机装有 WorkBuddy，插件会从 WorkBuddy 自己的状态文件（`.workbuddy-ai/plugins/known_marketplaces.json`）自动探测其**内置目录市场**并作为本地源加入，不写死任何安装路径；没有安装 WorkBuddy 的机器会自动跳过。全部来源都可在面板里移除或用自己的地址替换。
+
+## 会话模型检索工具
+
+目录有一千多条（加上 Qoder 在线目录近两万条），人翻不动，所以插件把检索能力注册成了 DSH 工具，会话里的模型可以直接调用：
+
+| 工具 | 作用 | 参数 |
+|---|---|---|
+| `xmarket_search` | 按关键词 / 市场 / 类型搜索目录 | `query`、`market`（`claude`/`workbuddy`/`cursor`/`qoder`）、`kind`（`plugin`/`skill`/`connector`）、`limit`（1-30，默认 10） |
+| `xmarket_inspect` | 用 id 查看单个条目的完整信息 | `id`（来自搜索结果的 `id` 字段） |
+
+- 搜索同时覆盖 **快照目录**（`catalog.json`，读缓存不发网络请求）和 **Qoder 在线目录**（实时查询上游，不落盘）；Qoder 未登录或登录过期时只在结果里附一条说明，不影响快照结果。
+- 返回条目包含 `id`、名称、市场、类型、版本、描述、是否已安装、是否可导入；`xmarket_inspect` 额外返回组件数量（skills/commands/agents/hooks/MCP）、作者、许可、仓库地址和已安装的 Bundle 名。
+- **只读**：工具不提供安装/卸载动作，模型只能检索和推荐；安装仍需用户在设置页操作。后续如需让模型直接安装，可再加 `xmarket_install`，但要走同样的条目校验。
+- 实现上 `inject` 多声明了 `tools` 服务，注册时把两个工具定义直接交给 `ctx.tools.register()`。`@deepseek-ai/dsh-tools` 不在 profile 的依赖树里，所以没有用 `defineTool`，工具定义按宿主 `assertToolDefinition` 的要求手写（`parameters` 用 JSON Schema，`output` 必须带 `schema` 和 `render`）。
 
 ## 导入前预览
 

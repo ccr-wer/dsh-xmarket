@@ -80,8 +80,8 @@ function statesFor({ items = 100, visible = 40, errors = {}, preview = {}, insta
       },
     },
     '',
-    '', 'all', '', '', 'auto', '', false, false, errors, visible, false, preview,
-    'snapshot', 'plugin', '', '', 1, null, false, '',
+    '', 'all', '', '', 'auto', '', false, false, errors,     visible, false, preview,
+    'snapshot', 'plugin', '', 1, null, false, '',
     '', '', false, {}, false,
   ]
 }
@@ -132,7 +132,7 @@ function liveStatesFor({ entries = [], categories = [], total = 222, view = 'qod
       },
     },
     '', '', 'all', '', '', 'auto', '', false, false, {}, 40, false, {},
-    view, 'plugin', '', '', 1,
+    view, 'plugin', '', 1,
     { kind: 'plugin', kindLabel: '插件', page: 1, pageSize: 24, total, pageCount: 93, entries, categories },
     false, '',
     '', '', false, {}, false,
@@ -152,7 +152,7 @@ function installedStatesFor({ view = 'installed', items = [], entries = [], quer
       },
     },
     '', '', 'all', '', '', 'auto', '', false, false, {}, 40, false, {},
-    view, 'plugin', '', '', 1, null, false, '',
+    view, 'plugin', '', 1, null, false, '',
     query, open, cleanConfirm, updates, false,
   ]
 }
@@ -261,7 +261,8 @@ check('Qoder 与来源共用一个筛选行', live.text.includes('全部 Claude 
 check('可导入选项已移除', !live.text.includes('可导入'))
 check('在线目录类型计数', live.text.includes('技能 19577') && live.text.includes('MCP 161'))
 check('在线视图不显示快照搜索框', !live.text.includes('搜索快照目录'))
-check('在线目录展示分类与计数', live.text.includes('代码开发 45'))
+check('在线目录不再渲染分类 chips', !live.text.includes('代码开发 45') && !live.text.includes('全部分类'))
+check('在线目录仍保留搜索与类型切换', live.text.includes('插件 222') && live.text.includes('搜索'))
 check('在线目录展示分页信息', live.text.includes('共 222 条'))
 check('在线目录渲染条目卡片', live.text.includes('Alpha Plugin'))
 check('在线目录提供翻页按钮', live.text.includes('上一页') && live.text.includes('下一页'))
