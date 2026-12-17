@@ -71,6 +71,15 @@ dsh plugin --profile web add 'github:<owner>/dsh-xmarket'
 
 ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用；解压做了 zip-slip 防护，拒绝绝对路径与越界条目。GitHub 镜像那一条是社区镜像，不是官方仓库。
 
+### 目录随上游更新
+
+快照来源（Claude / WorkBuddy / Cursor / Codex / ZIP / 本地市场）不是一次写死的：每次刷新都会重新拉取上游的 `marketplace.json`。为避免只靠手动点「刷新目录」：
+
+- 目录超过 **6 小时**（`updatedAt` 过期）后，打开面板或模型检索时会自动在后台重新拉取上游，面板轮询等待新目录写入；期间先展示旧快照，不阻塞界面；
+- 自动刷新间隔可用 `DSH_XMARKET_AUTO_REFRESH_MS` 调整（毫秒，设为 `0` 关闭自动刷新，回到纯手动）；
+- 本地技能目录每次读取状态时都会即时重扫（纯文件系统操作，不发网络请求），新下载的云端技能不需要手动刷新就会出现；
+- Qoder 在线目录本来就是实时查询上游，不受此影响。
+
 Cursor 仓库里有两份清单：`.claude-plugin/marketplace.json` 只有 2 条，`.cursor-plugin/marketplace.json` 才是全量（当前 331 条）。所以 Cursor 是独立市场类型，固定优先读 `.cursor-plugin`，不会被 Claude 路径抢先。Cursor 的 `source` 是裸相对路径（`teaching`、`third_party/agentline`），与 Claude 的 `./plugins/foo` 不同，两套写法都按市场仓库根目录解析；`rules/` 是 Cursor 专有目录，当前原样保留在 `content/`，不映射成 Skills。
 
 Codex 的市场清单在 `.agents/plugins/marketplace.json`（仓库或团队）和 `~/.agents/plugins/marketplace.json`（个人），插件清单位于 `.codex-plugin/plugin.json`。条目的 `source` 有三种写法：`{ "source": "local", "path": "./plugins/foo" }`（相对市场根目录）、`{ "source": "url", "url": "https://github.com/..." }`（插件在仓库根）和 `{ "source": "git-subdir", "url": "...", "path": "./plugins/foo" }`（插件在子目录），三种都已支持。`source.path` 按 Codex 规范相对**市场根目录**解析（个人市场即家目录，不是 `.agents/plugins/`）。Codex 的 `.mcp.json` 既可能是直接映射，也可能是 `{ "mcp_servers": { ... } }` 包装，两种都能读；钩子命令里的 `${PLUGIN_ROOT}` 会被替换成转换后 `content/` 的实际路径。本机装了 Codex 时，插件会自动把 `~/.agents/plugins/marketplace.json` 探测为「Codex 个人市场」本地源；`~/.codex/skills/` 也照旧扫描为本地技能。
@@ -177,10 +186,15 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 |---|---|---|
 | WorkBuddy 国际服 | `~/.workbuddy-ai/skills/` | 带 `-ai` 后缀 |
 | WorkBuddy 国服 | `~/.workbuddy/skills/` | 无后缀 |
+| CodeBuddy | `~/.codebuddy/skills/` | |
 | Claude Code | `~/.claude/skills/` | |
 | 通用 | `~/.agents/skills/` | |
 | Codex | `~/.codex/skills/` | 另外自动探测 `~/.agents/plugins/marketplace.json` 作为「Codex 个人市场」 |
 | Qoder | `~/.qoder/skills/` | |
+| Trae / Trae CN | `~/.trae/skills/`、`~/.trae-cn/skills/` | 只扫描本地技能，不接 Trae 插件市场 |
+| Sclaw | `~/.sclaw/agent/skills/` | 支持它的 JSON 风格 frontmatter |
+
+云端技能下载后的落盘形态不完全一致，扫描器都能识别：直接的 `<名称>/SKILL.md`、zip 解压多套一层目录的 `<名称>/<包装目录>/SKILL.md`、以及 `<集合>/skills/<技能>/SKILL.md`（最多向下找两层）。`SKILL.md` 的 frontmatter 同时支持 YAML、完整 JSON 对象和 Sclaw 那种不带花括号的 `"key": value` 行；描述缺失时回退读取同目录的 `_skillhub_meta.json`（`description_zh` / `description`）。同名技能会自动按目录名去重。本地技能目录每次读取状态都会重扫，下载完新技能后不需要手动刷新或手填路径。
 
 以后接入新 Agent 只需往 `LOCAL_SKILL_CANDIDATES` 加一行。任一目录不存在或为空就跳过，不影响其余来源；来源 id 用完整路径哈希，避免 `~/.workbuddy` 与 `~/.workbuddy-ai` 这类相似路径撞车。
 

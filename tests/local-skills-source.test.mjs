@@ -163,3 +163,75 @@ test('local skill source ids are unique across similar paths', async t => {
     else process.env.DSH_XMARKET_LOCAL_SKILL_DIRS = previous
   }
 })
+
+test('local-skills scan handles wrapped, nested, JSON-frontmatter and meta-backed skills', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'xm-ls-shapes-'))
+  const dataDir = await mkdtemp(join(tmpdir(), 'xm-ls-shapes-data-'))
+  t.after(async () => {
+    await rm(root, { recursive: true, force: true })
+    await rm(dataDir, { recursive: true, force: true })
+  })
+
+  // Zip that extracted with one extra wrapper directory.
+  await mkdir(join(root, 'wrapped', 'inner'), { recursive: true })
+  await writeFile(join(root, 'wrapped', 'inner', 'SKILL.md'),
+    '---\nname: wrapped-skill\ndescription: Inside a wrapper\n---\n\nBody\n')
+
+  // A collection folder holding a skills/ container.
+  await mkdir(join(root, 'container', 'skills', 'nested'), { recursive: true })
+  await writeFile(join(root, 'container', 'skills', 'nested', 'SKILL.md'),
+    '---\nname: nested-skill\ndescription: Nested under skills\n---\n\nBody\n')
+
+  // JSON frontmatter (Sclaw style).
+  await mkdir(join(root, 'json-skill'), { recursive: true })
+  await writeFile(join(root, 'json-skill', 'SKILL.md'),
+    '---\n{"name":"json-skill","description":"JSON description","version":"2.0.0"}\n---\n\nBody\n')
+
+  // Bare "key": value JSON lines without braces (Sclaw style).
+  await mkdir(join(root, 'quoted-lines'), { recursive: true })
+  await writeFile(join(root, 'quoted-lines', 'SKILL.md'),
+    '---\n"name": "quoted-lines"\n"description": "Quoted line description"\n"skill_type": "operator"\n---\n\nBody\n')
+
+  // WorkBuddy cloud skill without a frontmatter description.
+  await mkdir(join(root, 'meta-skill'), { recursive: true })
+  await writeFile(join(root, 'meta-skill', 'SKILL.md'), '---\nname: meta-skill\n---\n\nBody\n')
+  await writeFile(join(root, 'meta-skill', '_skillhub_meta.json'), JSON.stringify({
+    name: 'Meta Skill', description_zh: '来自技能市场元数据', version: '3.0.0',
+  }))
+
+  // Two folders declaring the same frontmatter name must not collide.
+  await skillDir(root, 'dup-one', { name: 'shared-name' })
+  await skillDir(root, 'dup-two', { name: 'shared-name' })
+
+  const src = makeLocalSkillsSource(root, { id: 'shapes-test', label: 'Shapes' })
+  const result = await loadSourceSafe(src, dataDir)
+  assert.equal(result.source.status, 'ok', result.source.error)
+  const byName = new Map(result.entries.map(entry => [entry.name, entry]))
+
+  const wrapped = byName.get('wrapped-skill')
+  assert.ok(wrapped, result.entries.map(e => e.name).join(','))
+  assert.equal(wrapped.sourceSpec.path, join(root, 'wrapped', 'inner'))
+  assert.equal(wrapped.description, 'Inside a wrapper')
+
+  const nested = byName.get('nested-skill')
+  assert.ok(nested)
+  assert.equal(nested.sourceSpec.path, join(root, 'container', 'skills', 'nested'))
+
+  const json = byName.get('json-skill')
+  assert.ok(json)
+  assert.equal(json.description, 'JSON description')
+  assert.equal(json.version, '2.0.0')
+
+  const quoted = byName.get('quoted-lines')
+  assert.ok(quoted)
+  assert.equal(quoted.description, 'Quoted line description')
+
+  const meta = byName.get('meta-skill')
+  assert.ok(meta)
+  assert.equal(meta.description, '来自技能市场元数据')
+  assert.equal(meta.version, '3.0.0')
+
+  assert.ok(byName.has('shared-name'))
+  assert.ok(byName.has('dup-two'))
+  assert.equal(result.entries.filter(entry => entry.name === 'shared-name').length, 1)
+})
