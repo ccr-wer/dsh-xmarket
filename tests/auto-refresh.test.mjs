@@ -36,6 +36,8 @@ test('isCatalogStale compares updatedAt against the TTL', () => {
   assert.equal(isCatalogStale({ updatedAt: null }, now, 6 * 60 * 60 * 1000), true)
   assert.equal(isCatalogStale({ updatedAt: 'garbage' }, now, 6 * 60 * 60 * 1000), true)
   assert.equal(isCatalogStale(old, now, 0), false)
+  // Catalogs written by an older build trigger one refresh after upgrade.
+  assert.equal(isCatalogStale({ ...fresh, schemaVersion: 1 }, now, 6 * 60 * 60 * 1000), true)
 })
 
 test('planLocalSkillSync picks up newly downloaded cloud skills without a manual refresh', async t => {

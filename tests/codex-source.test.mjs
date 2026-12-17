@@ -101,6 +101,11 @@ test('Codex local marketplace uses .agents/plugins and converts', async t => {
   assert.equal(entry.market, 'codex')
   assert.equal(entry.marketLabel, 'Codex')
   assert.equal(entry.displayName, 'Alpha Plugin')
+  // Marketplace entries carry no description; it is filled from plugin.json.
+  assert.equal(entry.description, 'Codex sample plugin.')
+  assert.equal(entry.version, '1.2.3')
+  assert.equal(entry.author, 'Example Team')
+  assert.equal(entry.license, 'MIT')
   assert.equal(entry.sourceDescription, '本地插件：./plugins/alpha')
   assert.deepEqual(entry.sourceSpec, { source: 'local', path: './plugins/alpha' })
   assert.equal(entry.importable, true)
