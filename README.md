@@ -1,6 +1,6 @@
 # dsh-xmarket
 
-在 DeepSeek Harness（DSH）的「设置」里增加一个「跨市场插件」分区，用来浏览 Claude Code、WorkBuddy、Qoder 和 Cursor 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
+在 DeepSeek Harness（DSH）的「设置」里增加一个「跨市场插件」分区，用来浏览 Claude Code、WorkBuddy、Qoder、Cursor 和 Codex 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
 
 当前范围刻意不包含：
 
@@ -9,7 +9,7 @@
 
 ## 它做什么
 
-1. 读取 `.claude-plugin/marketplace.json`、`.codebuddy-plugin/marketplace.json`、`.workbuddy-plugin/marketplace.json`、`.qoder-plugin/marketplace.json` 或 `.cursor-plugin/marketplace.json`；
+1. 读取 `.claude-plugin/marketplace.json`、`.codebuddy-plugin/marketplace.json`、`.workbuddy-plugin/marketplace.json`、`.qoder-plugin/marketplace.json`、`.cursor-plugin/marketplace.json` 或 `.agents/plugins/marketplace.json`；
 2. 统一成一份目录：来源、版本、许可证、组件、是否只含 MCP、是否可导入；
 3. 按需下载插件内容，解析 `plugin.json`、`SKILL.md`、`commands/*.md`、`hooks/hooks.json`、`.mcp.json`；
 4. 生成一个独立的 DSH Bundle：
@@ -67,10 +67,13 @@ dsh plugin --profile web add 'github:<owner>/dsh-xmarket'
 | WorkBuddy 企微能力市场 | ZIP | `static.workbuddy.cn/wecom-skills/wecom-unified.zip` |
 | Qoder 官方市场（账号目录） | Qoder API | `qoder://plugins`（需本机 Qoder 登录态，插件 222 / 技能 19,577） |
 | Cursor 官方目录 | GitHub | `cursor/plugins`（`.cursor-plugin/marketplace.json`，当前 331 条） |
+| Codex 官方目录 | GitHub | `openai/plugins`（`.agents/plugins/marketplace.json`，当前 65 条） |
 
 ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用；解压做了 zip-slip 防护，拒绝绝对路径与越界条目。GitHub 镜像那一条是社区镜像，不是官方仓库。
 
 Cursor 仓库里有两份清单：`.claude-plugin/marketplace.json` 只有 2 条，`.cursor-plugin/marketplace.json` 才是全量（当前 331 条）。所以 Cursor 是独立市场类型，固定优先读 `.cursor-plugin`，不会被 Claude 路径抢先。Cursor 的 `source` 是裸相对路径（`teaching`、`third_party/agentline`），与 Claude 的 `./plugins/foo` 不同，两套写法都按市场仓库根目录解析；`rules/` 是 Cursor 专有目录，当前原样保留在 `content/`，不映射成 Skills。
+
+Codex 的市场清单在 `.agents/plugins/marketplace.json`（仓库或团队）和 `~/.agents/plugins/marketplace.json`（个人），插件清单位于 `.codex-plugin/plugin.json`。条目的 `source` 有三种写法：`{ "source": "local", "path": "./plugins/foo" }`（相对市场根目录）、`{ "source": "url", "url": "https://github.com/..." }`（插件在仓库根）和 `{ "source": "git-subdir", "url": "...", "path": "./plugins/foo" }`（插件在子目录），三种都已支持。`source.path` 按 Codex 规范相对**市场根目录**解析（个人市场即家目录，不是 `.agents/plugins/`）。Codex 的 `.mcp.json` 既可能是直接映射，也可能是 `{ "mcp_servers": { ... } }` 包装，两种都能读；钩子命令里的 `${PLUGIN_ROOT}` 会被替换成转换后 `content/` 的实际路径。本机装了 Codex 时，插件会自动把 `~/.agents/plugins/marketplace.json` 探测为「Codex 个人市场」本地源；`~/.codex/skills/` 也照旧扫描为本地技能。
 
 Qoder 有两套目录，别搞混：
 
@@ -92,7 +95,7 @@ Qoder 有两套目录，别搞混：
 
 上游仍提供 `GET /apphub/api/v1/extensions/categories?extension_type=<kind>&include_count=true`（14 / 19 个分类及计数），服务端按需查询时保留 `category` 参数，但设置页不再拉取分类计数，也不渲染分类 chips。
 
-面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Cursor / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。
+面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Cursor / Codex / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。
 
 ### 已安装管理
 
@@ -126,7 +129,7 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 
 | 工具 | 作用 | 参数 |
 |---|---|---|
-| `xmarket_search` | 按关键词 / 市场 / 类型搜索目录 | `query`、`market`（`claude`/`workbuddy`/`cursor`/`qoder`）、`kind`（`plugin`/`skill`/`connector`）、`limit`（1-30，默认 10） |
+| `xmarket_search` | 按关键词 / 市场 / 类型搜索目录 | `query`、`market`（`claude`/`workbuddy`/`cursor`/`codex`/`qoder`）、`kind`（`plugin`/`skill`/`connector`）、`limit`（1-30，默认 10） |
 | `xmarket_inspect` | 用 id 查看单个条目的完整信息 | `id`（来自搜索结果的 `id` 字段） |
 
 - 搜索同时覆盖 **快照目录**（`catalog.json`，读缓存不发网络请求）和 **Qoder 在线目录**（实时查询上游，不落盘）；Qoder 未登录或登录过期时只在结果里附一条说明，不影响快照结果。
@@ -176,7 +179,7 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 | WorkBuddy 国服 | `~/.workbuddy/skills/` | 无后缀 |
 | Claude Code | `~/.claude/skills/` | |
 | 通用 | `~/.agents/skills/` | |
-| Codex | `~/.codex/skills/` | |
+| Codex | `~/.codex/skills/` | 另外自动探测 `~/.agents/plugins/marketplace.json` 作为「Codex 个人市场」 |
 | Qoder | `~/.qoder/skills/` | |
 
 以后接入新 Agent 只需往 `LOCAL_SKILL_CANDIDATES` 加一行。任一目录不存在或为空就跳过，不影响其余来源；来源 id 用完整路径哈希，避免 `~/.workbuddy` 与 `~/.workbuddy-ai` 这类相似路径撞车。

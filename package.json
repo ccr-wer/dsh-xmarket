@@ -1,7 +1,7 @@
 {
   "name": "dsh-xmarket",
-  "version": "0.6.0",
-  "description": "跨市场插件桥：把 Claude Code / WorkBuddy / Qoder / Cursor 插件市场的 Skills、Commands、Hooks 与 MCP 转换为 DSH Bundle",
+  "version": "0.7.0",
+  "description": "跨市场插件桥：把 Claude Code / WorkBuddy / Qoder / Cursor / Codex 插件市场的 Skills、Commands、Hooks 与 MCP 转换为 DSH Bundle",
   "keywords": [
     "dsh",
     "deepseek-harness",
@@ -9,6 +9,7 @@
     "claude-code",
     "workbuddy",
     "cursor",
+    "codex",
     "marketplace",
     "cross-market"
   ],

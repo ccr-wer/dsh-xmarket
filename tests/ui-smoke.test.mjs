@@ -189,7 +189,7 @@ const cardCount = (paged.text.match(/Plugin \d+/g) || []).length
 check('分页只渲染 40 张卡片', cardCount === 40, '实际 ' + cardCount)
 check('显示加载更多并给出剩余条数', paged.text.includes('还有 60 条'))
 check('计数文案为 匹配/共', paged.text.includes('匹配 100 / 共 100'))
-check('首屏简介列出全部已接市场', paged.text.includes('Claude Code、WorkBuddy、Qoder 与 Cursor'))
+check('首屏简介列出全部已接市场', paged.text.includes('Claude Code、WorkBuddy、Qoder、Cursor 与 Codex'))
 
 const errored = render(statesFor({ items: 3, errors: { e1: '转换失败：找不到 plugin.json' } }))
 check('单条错误渲染在卡片上', errored.text.includes('找不到 plugin.json'))
@@ -257,7 +257,7 @@ const live = render(liveStatesFor({
   }],
   categories: [{ code: 'Coding', label: '代码开发', count: 45 }],
 }))
-check('Qoder 与来源共用一个筛选行', live.text.includes('全部 Claude WorkBuddy Cursor Qoder'))
+check('Qoder 与来源共用一个筛选行', live.text.includes('全部 Claude WorkBuddy Cursor Codex Qoder'))
 check('可导入选项已移除', !live.text.includes('可导入'))
 check('在线目录类型计数', live.text.includes('技能 19577') && live.text.includes('MCP 161'))
 check('在线视图不显示快照搜索框', !live.text.includes('搜索快照目录'))
@@ -296,6 +296,16 @@ cursorStates[0].data.entries[0].displayName = 'Cursor Demo'
 cursorStates[3] = 'cursor'
 const cursorView = render(cursorStates)
 check('Cursor 筛选只显示 Cursor 条目', cursorView.text.includes('Cursor Demo') && !cursorView.text.includes('Plugin 1'))
+
+// Codex shares the snapshot filter row; its entries must be reachable.
+const codexStates = statesFor({ items: 4, visible: 4 })
+codexStates[0].data.entries[0].market = 'codex'
+codexStates[0].data.entries[0].name = 'codex-demo'
+codexStates[0].data.entries[0].displayName = 'Codex Demo'
+codexStates[3] = 'codex'
+const codexView = render(codexStates)
+check('Codex 筛选只显示 Codex 条目', codexView.text.includes('Codex Demo') && !codexView.text.includes('Plugin 1'))
+check('Codex 条目带 Codex 市场徽章', codexView.text.includes('Codex'))
 
 // Management view: one registered bundle, one leftover directory.
 const UNITY_ENTRY = {
