@@ -1,6 +1,6 @@
 {
   "name": "dsh-xmarket",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "跨市场插件桥：把 Claude Code / WorkBuddy / Qoder / Cursor / Codex 插件市场的 Skills、Commands、Hooks 与 MCP 转换为 DSH Bundle",
   "keywords": [
     "dsh",
@@ -50,6 +50,6 @@
   ],
   "scripts": {
     "test": "node --test tests/run.mjs",
-    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/core/convert.js && node --check lib/core/marketplace.js && node --check lib/core/layout.js && node --check lib/core/util.js"
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/core/convert.js && node --check lib/core/marketplace.js && node --check lib/core/layout.js && node --check lib/core/prompt.js && node --check lib/core/tools.js && node --check lib/core/util.js"
   }
 }

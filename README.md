@@ -146,6 +146,16 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 - **只读**：工具不提供安装/卸载动作，模型只能检索和推荐；安装仍需用户在设置页操作。后续如需让模型直接安装，可再加 `xmarket_install`，但要走同样的条目校验。
 - 实现上 `inject` 多声明了 `tools` 服务，注册时把两个工具定义直接交给 `ctx.tools.register()`。`@deepseek-ai/dsh-tools` 不在 profile 的依赖树里，所以没有用 `defineTool`，工具定义按宿主 `assertToolDefinition` 的要求手写（`parameters` 用 JSON Schema，`output` 必须带 `schema` 和 `render`）。
 
+### 找不到时的回退：DSH 社区插件市场
+
+`xmarket_search` 只覆盖跨市场目录（也就是设置页「跨市场插件」里能搜到的同一批条目），**不包含 DSH 社区插件市场**。为了让会话模型在跨市场目录里搜不到时不要直接放弃，插件通过 DSH 的 `systemPrompt` 服务注册了一段提示词（段名 `plugin:dsh-xmarket`，顺序 9250）：
+
+- 先查 `xmarket_search`（换 2–3 组同义关键词，必要时加 `kind: "skill"` / `"connector"`）；
+- 没有合适条目（零结果、不相关或都不可导入）时，再用 DSH 内置的 `plugin_market` 工具查社区插件市场：`action: "list_indexes"` 取已配置的市场索引 URL，再对每个索引 `action: "list_plugins"`（`target` + `query`），需要版本时用 `action: "list_versions"`；
+- 用户明确问「DSH 社区插件」时直接查 `plugin_market`；两边都没有时如实说明查过哪些来源，不编造插件。
+
+同一引导也写进了 `xmarket_search` 的工具描述和空结果提示里。`systemPrompt` 是可选服务：插件优先用 `ctx.get('systemPrompt')` 直接接入，服务晚到时走 `ctx.inject(['systemPrompt'], …)`，服务不存在（旧版 DSH 或精简 profile）时静默跳过，不影响其它功能。
+
 ## 导入前预览
 
 「预览」按钮走 `POST /xmarket/api/inspect`：下载并分析插件，但**不生成包、不安装**。返回：
