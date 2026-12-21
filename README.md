@@ -98,13 +98,13 @@ Qoder 有两套目录，别搞混：
 | 能力 | 实现 |
 |---|---|
 | 类型切换 | 插件（222）/ 技能（19,577）/ MCP（161，桌面端可用部分） |
-| 搜索 | 服务端 `keyword`，不用把全量拉到本地过滤 |
+| 搜索 | **全页面只有一个搜索框**：在快照视图输入关键词时，除过滤本地快照外还会并发搜索在线目录（`kind=all`，每种类型取前 5 条并给出总数），结果列在快照列表下方，可一键跳到 Qoder 标签页查看全部；在 Qoder 标签页则用同一个关键词按类型分页查询。输入有 350ms 防抖，回车立即搜索 |
 | 分页 | `pagination.current_page` / `pagination.page_size`，面板底部显示「第 x / y 页 · 共 N 条」 |
 | 分类筛选 | **面板里已移除**；改由会话模型通过 `xmarket_search` 传 `kind` / `market` / `query` 检索，见「会话模型检索工具」 |
 
 上游仍提供 `GET /apphub/api/v1/extensions/categories?extension_type=<kind>&include_count=true`（14 / 19 个分类及计数），服务端按需查询时保留 `category` 参数，但设置页不再拉取分类计数，也不渲染分类 chips。
 
-面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Cursor / Codex / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。
+面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Cursor / Codex / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。搜索框在快照视图与 Qoder 视图共用同一个；只有「已安装」视图有自己独立的搜索框，也只搜已安装的 Bundle。
 
 ### 已安装管理
 
@@ -122,7 +122,7 @@ Qoder 有两套目录，别搞混：
 - 清理只处理 `packages/` 的直接子目录、只认带 `xmarket-meta.json` 且包名以 `dsh-xmarket-` 开头的目录，并拒绝符号链接；宿主读取失败时直接报错取消，不会把正常安装误判成残留。
 - 在线目录（Qoder）的条目不在 `catalog.json` 里，管理视图会按 `sourceEntryId` 回查账号目录（`POST /xmarket/api/installed/lookup`，按名称取一页），所以 Qoder 的 Bundle 同样能检查更新和重新导入；登录态失效时只是不显示更新入口，不影响列表。
 
-对应接口是 `GET /xmarket/api/qoder?kind=plugin|skill&page=1&keyword=`。因为在线条目不进目录，安装/预览时前端会把该条目本身回传，服务端只接受「属于在线来源、且下载地址是 http(s) 归档」的条目。
+对应接口是 `GET /xmarket/api/qoder?kind=plugin|skill|connector|all&page=1&keyword=`。`kind=all` 是合并搜索用的跨类型查询：对每种类型各取前 `perKind`（默认 5）条并返回分组 `groups` 与合计 `total`，某一类失败只在对应分组里带 `error`，不影响其它类型。因为在线条目不进目录，安装/预览时前端会把该条目本身回传，服务端只接受「属于在线来源、且下载地址是 http(s) 归档」的条目。
 
 技能包解压后通常是 `skills/<名>/SKILL.md` 或单层 `<名>/SKILL.md`，走 `standalone-skill` 布局，转换结果就是一个 DSH 技能；技能名与插件名可能重复，所以 Bundle 名对技能额外加 `-skill` 后缀。
 

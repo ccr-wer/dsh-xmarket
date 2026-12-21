@@ -36,11 +36,18 @@ function render(states) {
   const mod = load().factory(() => React)
   const texts = []
   const styles = []
+  const inputs = []
   walk(mod.__tab(), (text, node) => {
     if (text !== null) texts.push(String(text))
     if (node?.props?.style) styles.push(node.props.style)
+    if (node?.type === 'input') inputs.push(node.props)
   })
-  return { text: texts.join(' '), styles }
+  return { text: texts.join(' '), styles, inputs }
+}
+
+// Text inputs only: the hook/MCP checkboxes are inputs too.
+function searchInputs(rendered) {
+  return rendered.inputs.filter(input => input.type !== 'checkbox')
 }
 
 function walk(node, visit) {
@@ -113,7 +120,7 @@ const PREVIEW = {
 
 
 // A live (account) catalogue: the snapshot is empty and the panel holds one page.
-function liveStatesFor({ entries = [], categories = [], total = 222, view = 'qoder', snapshot = [], liveCounts = { plugin: 222, skill: 19577, connector: 161 } } = {}) {
+function liveStatesFor({ entries = [], categories = [], total = 222, view = 'qoder', snapshot = [], liveCounts = { plugin: 222, skill: 19577, connector: 161 }, query = '', liveHits = null } = {}) {
   return [
     {
       phase: 'ready',
@@ -131,8 +138,8 @@ function liveStatesFor({ entries = [], categories = [], total = 222, view = 'qod
         entries: snapshot,
       },
     },
-    '', '', 'all', '', '', 'auto', '', false, false, {}, 40, false, {},
-    view, 'plugin', '', 1,
+    '', '', 'all', query, '', 'auto', '', false, false, {}, 40, false, {},
+    view, 'plugin', liveHits, 1,
     { kind: 'plugin', kindLabel: '插件', page: 1, pageSize: 24, total, pageCount: 93, entries, categories },
     false, '',
     '', '', false, {}, false,
@@ -260,9 +267,9 @@ const live = render(liveStatesFor({
 check('Qoder 与来源共用一个筛选行', live.text.includes('全部 Claude WorkBuddy Cursor Codex Qoder'))
 check('可导入选项已移除', !live.text.includes('可导入'))
 check('在线目录类型计数', live.text.includes('技能 19577') && live.text.includes('MCP 161'))
-check('在线视图不显示快照搜索框', !live.text.includes('搜索快照目录'))
+check('在线视图只保留一个统一搜索框', searchInputs(live).length === 1 && searchInputs(live)[0].placeholder.includes('Qoder 在线目录'), JSON.stringify(searchInputs(live).map(input => input.placeholder)))
 check('在线目录不再渲染分类 chips', !live.text.includes('代码开发 45') && !live.text.includes('全部分类'))
-check('在线目录仍保留搜索与类型切换', live.text.includes('插件 222') && live.text.includes('搜索'))
+check('在线目录仍保留搜索与类型切换', live.text.includes('插件 222') && searchInputs(live)[0].placeholder.includes('搜索'))
 check('在线目录展示分页信息', live.text.includes('共 222 条'))
 check('在线目录渲染条目卡片', live.text.includes('Alpha Plugin'))
 check('在线目录提供翻页按钮', live.text.includes('上一页') && live.text.includes('下一页'))
@@ -286,7 +293,99 @@ const liveSnapshot = render(liveStatesFor({
   }],
 }))
 check('快照标签仍渲染 Claude/WorkBuddy 条目', liveSnapshot.text.includes('Claude Demo'))
-check('快照视图不渲染在线目录控件', !liveSnapshot.text.includes('在 Qoder 目录里搜索'))
+check('快照视图与在线视图共用同一个搜索框', searchInputs(liveSnapshot).length === 1 && searchInputs(liveSnapshot)[0].placeholder === searchInputs(live)[0].placeholder, JSON.stringify(searchInputs(liveSnapshot).map(input => input.placeholder)))
+check('快照搜索框同时提示会搜在线目录', searchInputs(liveSnapshot)[0].placeholder.includes('Qoder 在线目录'))
+
+// Merged search: a plugin that only exists in the online catalogue must show up
+// under the snapshot search box, not only after switching to the Qoder tab.
+const ONLINE_HIT = {
+  id: 'qoder-official:plugin:overseas-content-creator',
+  name: 'overseas-content-creator',
+  displayName: 'Overseas Content Creator',
+  description: 'demo',
+  market: 'qoder',
+  version: '1.0.3',
+  components: { skills: 3, commands: 0, agents: 0, hooks: 0, mcp: 0 },
+  importable: true,
+  installed: false,
+  mcpAvailable: false,
+  onlyMcp: false,
+  reason: '',
+  repoUrl: '',
+}
+const MERGED_HITS = {
+  keyword: 'overseas-content-creator',
+  phase: 'ready',
+  data: {
+    kind: 'all', kindLabel: '全部', keyword: 'overseas-content-creator', total: 1,
+    groups: [
+      { kind: 'plugin', kindLabel: '插件', total: 1, entries: [ONLINE_HIT], error: '' },
+      { kind: 'skill', kindLabel: '技能', total: 0, entries: [], error: '' },
+      { kind: 'connector', kindLabel: 'MCP', total: 0, entries: [], error: '' },
+    ],
+    entries: [ONLINE_HIT],
+  },
+}
+const merged = render(liveStatesFor({
+  view: 'snapshot',
+  snapshot: [],
+  query: 'overseas-content-creator',
+  liveHits: MERGED_HITS,
+}))
+check('快照视图展示在线目录命中', merged.text.includes('Overseas Content Creator'))
+check('在线命中标注来源与总数', merged.text.includes('Qoder 在线目录 · 共 1 条匹配（插件 1 · 技能 0 · MCP 0）'))
+check('快照无结果时说明下方是在线结果', merged.text.includes('快照目录为空，下面显示 Qoder 在线目录的搜索结果'))
+check('提供跳到 Qoder 标签页查看全部', merged.text.includes('在 Qoder 标签页查看全部'))
+check('快照视图在线命中仍只用一个搜索框', searchInputs(merged).length === 1)
+
+const mergedLoading = render(liveStatesFor({ view: 'snapshot', snapshot: [], query: 'overseas-content-creator' }))
+check('在线搜索进行中给出提示', mergedLoading.text.includes('正在搜索 Qoder 在线目录'))
+
+const mergedMiss = render(liveStatesFor({
+  view: 'snapshot',
+  snapshot: [],
+  query: 'no-such-plugin',
+  liveHits: {
+    keyword: 'no-such-plugin',
+    phase: 'ready',
+    data: {
+      kind: 'all', kindLabel: '全部', keyword: 'no-such-plugin', total: 0,
+      groups: [
+        { kind: 'plugin', kindLabel: '插件', total: 0, entries: [], error: '' },
+        { kind: 'skill', kindLabel: '技能', total: 0, entries: [], error: '' },
+        { kind: 'connector', kindLabel: 'MCP', total: 0, entries: [], error: '' },
+      ],
+      entries: [],
+    },
+  },
+}))
+check('在线目录也无结果时明确说明', mergedMiss.text.includes('Qoder 在线目录里没有匹配「no-such-plugin」的条目'))
+
+const mergedError = render(liveStatesFor({
+  view: 'snapshot',
+  snapshot: [],
+  query: 'demo',
+  liveHits: {
+    keyword: 'demo',
+    phase: 'ready',
+    data: {
+      kind: 'all', kindLabel: '全部', keyword: 'demo', total: 0,
+      groups: [
+        { kind: 'plugin', kindLabel: '插件', total: 0, entries: [], error: '未找到可用的 Qoder 登录态' },
+        { kind: 'skill', kindLabel: '技能', total: 0, entries: [], error: '未找到可用的 Qoder 登录态' },
+        { kind: 'connector', kindLabel: 'MCP', total: 0, entries: [], error: '未找到可用的 Qoder 登录态' },
+      ],
+      entries: [],
+    },
+  },
+}))
+check('在线目录整体失败时显示错误而非无结果', mergedError.text.includes('Qoder 在线目录搜索失败：未找到可用的 Qoder 登录态'))
+
+const noQueryLive = render(liveStatesFor({ view: 'snapshot', snapshot: [] }))
+check('未输入关键词时不请求也不显示在线结果区', !noQueryLive.text.includes('Qoder 在线目录 ·') && !noQueryLive.text.includes('正在搜索 Qoder 在线目录'))
+
+const qoderSearched = render(liveStatesFor({ view: 'qoder', query: 'alpha', entries: [ONLINE_HIT] }))
+check('Qoder 视图沿用统一搜索词', qoderSearched.text.includes('在 Qoder 在线目录中搜索「alpha」'))
 
 // Cursor shares the snapshot filter row; its entries must be reachable.
 const cursorStates = statesFor({ items: 4, visible: 4 })
@@ -356,7 +455,9 @@ check('残留项可单独清理目录', installedView.text.includes('清理目�
 check('明细列出技能名', installedView.text.includes('2d-pixel-perfect'))
 check('明细给出 Bundle 目录', installedView.text.includes('packages/claude-official-unity'))
 check('明细给出来源条目', installedView.text.includes('claude-official:unity'))
-check('已安装视图不渲染快照搜索框', !installedView.text.includes('搜索快照目录'))
+check('已安装视图只保留自己的搜索框', searchInputs(installedView).length === 1
+  && searchInputs(installedView)[0].placeholder === '搜索已安装的 Bundle'
+  && !installedView.text.includes('搜索全部来源'), JSON.stringify(searchInputs(installedView).map(input => input.placeholder)))
 
 const cleaning = render(installedStatesFor({ items: INSTALLED_ITEMS, cleanConfirm: true }))
 check('清理残留需要二次确认', cleaning.text.includes('确认清理 1 个未注册目录') && cleaning.text.includes('取消'))

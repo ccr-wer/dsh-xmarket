@@ -15,6 +15,7 @@ import {
   mergeSources,
   queryQoderCatalog,
   refreshSource,
+  searchQoderCatalog,
 } from '../lib/core/marketplace.js'
 
 // Minimal store-method zip builder so these tests never touch the network.
@@ -340,6 +341,90 @@ test('skills are mapped as single-skill entries with their own identity', async 
   } finally {
     if (previousToken === undefined) delete process.env.DSH_XMARKET_QODER_TOKEN
     else process.env.DSH_XMARKET_QODER_TOKEN = previousToken
+  }
+})
+
+test('merged search asks every kind with the same keyword and combines totals', async () => {
+  const previousToken = process.env.DSH_XMARKET_QODER_TOKEN
+  process.env.DSH_XMARKET_QODER_TOKEN = 'test-token'
+  try {
+    const seen = []
+    await withQoderApi(req => {
+      if (req.headers.authorization !== 'Bearer test-token') return null
+      const url = new URL(req.url, 'http://127.0.0.1')
+      seen.push(url.pathname + '?' + url.searchParams.toString())
+      if (url.pathname === '/apphub/api/v1/plugins') {
+        assert.equal(url.searchParams.get('keyword'), 'overseas')
+        assert.equal(url.searchParams.get('pagination.page_size'), '4')
+        return {
+          plugins: [qoderItem('overseas-content-creator', '1.0.3')],
+          pages: { current_page: 1, total_size: 1 },
+        }
+      }
+      if (url.pathname === '/apphub/api/v1/skills') {
+        return {
+          skills: [{
+            skill_name: 'overseas-skill',
+            skill_name_cn: '海外技能',
+            description: 'demo',
+            version: '1.0.0',
+            category_v2: 'Design',
+            download_url: 'https://cdn.test/overseas-skill.zip',
+          }],
+          pages: { current_page: 1, total_size: 2 },
+        }
+      }
+      if (url.pathname === '/apphub/api/v1/connectors') {
+        return {
+          connectors: [{
+            connector_name: 'web-search',
+            display_name: 'Web Search',
+            description: 'demo',
+            version: '1.0.0',
+            config: { mcp_servers: { web: { url: 'https://example.test/mcp' } } },
+          }],
+          pages: { current_page: 1, total_size: 1 },
+        }
+      }
+      return null
+    }, async () => {
+      const result = await searchQoderCatalog({ sourceId: 'qoder-official', keyword: 'overseas', perKind: 4 })
+      assert.equal(result.kind, 'all')
+      assert.equal(result.keyword, 'overseas')
+      assert.deepEqual(result.groups.map(group => group.kind), ['plugin', 'skill', 'connector'])
+      assert.deepEqual(result.groups.map(group => group.total), [1, 2, 1])
+      assert.equal(result.total, 4)
+      assert.deepEqual(result.entries.map(entry => entry.name), ['overseas-content-creator', 'overseas-skill', 'web-search'])
+      assert.deepEqual(result.entries.map(entry => entry.kind), ['plugin', 'skill', 'connector'])
+      // Same keyword reaches all three kinds; merged search never asks for categories.
+      assert.equal(seen.filter(line => line.includes('keyword=overseas')).length, 3)
+      assert.ok(seen.every(line => !line.includes('categories')))
+    })
+  } finally {
+    if (previousToken === undefined) delete process.env.DSH_XMARKET_QODER_TOKEN
+    else process.env.DSH_XMARKET_QODER_TOKEN = previousToken
+  }
+})
+
+test('merged search reports every kind as failed when no login state exists', async () => {
+  const previousToken = process.env.DSH_XMARKET_QODER_TOKEN
+  const previousFiles = process.env.DSH_XMARKET_QODER_AUTH_FILES
+  process.env.DSH_XMARKET_QODER_TOKEN = ''
+  process.env.DSH_XMARKET_QODER_AUTH_FILES = join(tmpdir(), 'xm-qoder-no-such-auth.json')
+  try {
+    const result = await searchQoderCatalog({ sourceId: 'qoder-official', keyword: 'demo' })
+    assert.equal(result.total, 0)
+    assert.deepEqual(result.entries, [])
+    assert.equal(result.groups.length, 3)
+    for (const group of result.groups) {
+      assert.equal(group.total, 0)
+      assert.match(group.error, /未找到可用的 Qoder 登录态/)
+    }
+  } finally {
+    if (previousToken === undefined) delete process.env.DSH_XMARKET_QODER_TOKEN
+    else process.env.DSH_XMARKET_QODER_TOKEN = previousToken
+    if (previousFiles === undefined) delete process.env.DSH_XMARKET_QODER_AUTH_FILES
+    else process.env.DSH_XMARKET_QODER_AUTH_FILES = previousFiles
   }
 })
 
