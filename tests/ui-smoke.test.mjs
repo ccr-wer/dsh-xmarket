@@ -296,8 +296,8 @@ check('快照标签仍渲染 Claude/WorkBuddy 条目', liveSnapshot.text.include
 check('快照视图与在线视图共用同一个搜索框', searchInputs(liveSnapshot).length === 1 && searchInputs(liveSnapshot)[0].placeholder === searchInputs(live)[0].placeholder, JSON.stringify(searchInputs(liveSnapshot).map(input => input.placeholder)))
 check('快照搜索框同时提示会搜在线目录', searchInputs(liveSnapshot)[0].placeholder.includes('Qoder 在线目录'))
 
-// Merged search: a plugin that only exists in the online catalogue must show up
-// under the snapshot search box, not only after switching to the Qoder tab.
+// Merged search: online hits join the snapshot results in one list, not a
+// second section below it.
 const ONLINE_HIT = {
   id: 'qoder-official:plugin:overseas-content-creator',
   name: 'overseas-content-creator',
@@ -313,30 +313,82 @@ const ONLINE_HIT = {
   reason: '',
   repoUrl: '',
 }
-const MERGED_HITS = {
-  keyword: 'overseas-content-creator',
-  phase: 'ready',
-  data: {
-    kind: 'all', kindLabel: '全部', keyword: 'overseas-content-creator', total: 1,
-    groups: [
-      { kind: 'plugin', kindLabel: '插件', total: 1, entries: [ONLINE_HIT], error: '' },
-      { kind: 'skill', kindLabel: '技能', total: 0, entries: [], error: '' },
-      { kind: 'connector', kindLabel: 'MCP', total: 0, entries: [], error: '' },
-    ],
-    entries: [ONLINE_HIT],
-  },
+function liveHitsFor(keyword, { total = 1, entries = [ONLINE_HIT], groups = null } = {}) {
+  return {
+    keyword,
+    phase: 'ready',
+    data: {
+      kind: 'all', kindLabel: '全部', keyword, total,
+      groups: groups || [
+        { kind: 'plugin', kindLabel: '插件', total, entries, error: '' },
+        { kind: 'skill', kindLabel: '技能', total: 0, entries: [], error: '' },
+        { kind: 'connector', kindLabel: 'MCP', total: 0, entries: [], error: '' },
+      ],
+      entries,
+    },
+  }
 }
 const merged = render(liveStatesFor({
   view: 'snapshot',
   snapshot: [],
   query: 'overseas-content-creator',
-  liveHits: MERGED_HITS,
+  liveHits: liveHitsFor('overseas-content-creator'),
 }))
 check('快照视图展示在线目录命中', merged.text.includes('Overseas Content Creator'))
-check('在线命中标注来源与总数', merged.text.includes('Qoder 在线目录 · 共 1 条匹配（插件 1 · 技能 0 · MCP 0）'))
-check('快照无结果时说明下方是在线结果', merged.text.includes('快照目录为空，下面显示 Qoder 在线目录的搜索结果'))
-check('提供跳到 Qoder 标签页查看全部', merged.text.includes('在 Qoder 标签页查看全部'))
+check('在线命中并入同一个结果列表', merged.text.includes('匹配 1 条（快照 0 / 共 0 条 · Qoder 在线 1 条）') && !merged.text.includes('Qoder 在线目录 · 共'))
+check('在线命中已全部列出时不再提示去 Qoder 标签页', !merged.text.includes('在 Qoder 标签页查看全部'))
 check('快照视图在线命中仍只用一个搜索框', searchInputs(merged).length === 1)
+
+// Local snapshot hit and online hit share one list, ordered by match quality
+// (exact online hit ahead of a local description-only match).
+const mergedBoth = render(liveStatesFor({
+  view: 'snapshot',
+  snapshot: [{
+    id: 'claude-official:notes',
+    name: 'notes',
+    displayName: 'Notes',
+    description: 'a plugin mentioning overseas-content-creator',
+    market: 'claude',
+    components: { skills: 1, commands: 0, agents: 0, hooks: 0, mcp: 0 },
+    importable: true,
+    installed: false,
+    mcpAvailable: false,
+    onlyMcp: false,
+    reason: '',
+    repoUrl: '',
+  }],
+  query: 'overseas-content-creator',
+  liveHits: liveHitsFor('overseas-content-creator'),
+}))
+check('快照与在线结果合并计数', mergedBoth.text.includes('匹配 2 条（快照 1 / 共 1 条 · Qoder 在线 1 条）'))
+check('合并后按匹配度排序：精确命中的在线条目排在描述命中之前',
+  mergedBoth.text.includes('Overseas Content Creator') && mergedBoth.text.includes('Notes')
+  && mergedBoth.text.indexOf('Overseas Content Creator') < mergedBoth.text.indexOf('Notes'))
+
+const mergedMore = render(liveStatesFor({
+  view: 'snapshot',
+  snapshot: [],
+  query: 'overseas-content-creator',
+  liveHits: liveHitsFor('overseas-content-creator', { total: 30 }),
+}))
+check('在线命中未列全时给出总数并引导去 Qoder 标签页',
+  mergedMore.text.includes('Qoder 在线目录共 30 条匹配（插件 30 · 技能 0 · MCP 0），此处列出前 1 条')
+  && mergedMore.text.includes('在 Qoder 标签页查看全部'))
+
+const mergedPartial = render(liveStatesFor({
+  view: 'snapshot',
+  snapshot: [],
+  query: 'overseas-content-creator',
+  liveHits: liveHitsFor('overseas-content-creator', {
+    groups: [
+      { kind: 'plugin', kindLabel: '插件', total: 1, entries: [ONLINE_HIT], error: '' },
+      { kind: 'skill', kindLabel: '技能', total: 0, entries: [], error: 'boom' },
+      { kind: 'connector', kindLabel: 'MCP', total: 0, entries: [], error: '' },
+    ],
+  }),
+}))
+check('单个在线类型失败不影响其它命中', mergedPartial.text.includes('Overseas Content Creator')
+  && mergedPartial.text.includes('部分在线类型搜索失败：技能（boom）'))
 
 const mergedLoading = render(liveStatesFor({ view: 'snapshot', snapshot: [], query: 'overseas-content-creator' }))
 check('在线搜索进行中给出提示', mergedLoading.text.includes('正在搜索 Qoder 在线目录'))
@@ -345,44 +397,27 @@ const mergedMiss = render(liveStatesFor({
   view: 'snapshot',
   snapshot: [],
   query: 'no-such-plugin',
-  liveHits: {
-    keyword: 'no-such-plugin',
-    phase: 'ready',
-    data: {
-      kind: 'all', kindLabel: '全部', keyword: 'no-such-plugin', total: 0,
-      groups: [
-        { kind: 'plugin', kindLabel: '插件', total: 0, entries: [], error: '' },
-        { kind: 'skill', kindLabel: '技能', total: 0, entries: [], error: '' },
-        { kind: 'connector', kindLabel: 'MCP', total: 0, entries: [], error: '' },
-      ],
-      entries: [],
-    },
-  },
+  liveHits: liveHitsFor('no-such-plugin', { total: 0, entries: [] }),
 }))
-check('在线目录也无结果时明确说明', mergedMiss.text.includes('Qoder 在线目录里没有匹配「no-such-plugin」的条目'))
+check('两边都无结果时明确说明', mergedMiss.text.includes('快照目录和 Qoder 在线目录里都没有匹配「no-such-plugin」的条目'))
 
 const mergedError = render(liveStatesFor({
   view: 'snapshot',
   snapshot: [],
   query: 'demo',
-  liveHits: {
-    keyword: 'demo',
-    phase: 'ready',
-    data: {
-      kind: 'all', kindLabel: '全部', keyword: 'demo', total: 0,
-      groups: [
-        { kind: 'plugin', kindLabel: '插件', total: 0, entries: [], error: '未找到可用的 Qoder 登录态' },
-        { kind: 'skill', kindLabel: '技能', total: 0, entries: [], error: '未找到可用的 Qoder 登录态' },
-        { kind: 'connector', kindLabel: 'MCP', total: 0, entries: [], error: '未找到可用的 Qoder 登录态' },
-      ],
-      entries: [],
-    },
-  },
+  liveHits: liveHitsFor('demo', {
+    total: 0, entries: [],
+    groups: [
+      { kind: 'plugin', kindLabel: '插件', total: 0, entries: [], error: '未找到可用的 Qoder 登录态' },
+      { kind: 'skill', kindLabel: '技能', total: 0, entries: [], error: '未找到可用的 Qoder 登录态' },
+      { kind: 'connector', kindLabel: 'MCP', total: 0, entries: [], error: '未找到可用的 Qoder 登录态' },
+    ],
+  }),
 }))
 check('在线目录整体失败时显示错误而非无结果', mergedError.text.includes('Qoder 在线目录搜索失败：未找到可用的 Qoder 登录态'))
 
 const noQueryLive = render(liveStatesFor({ view: 'snapshot', snapshot: [] }))
-check('未输入关键词时不请求也不显示在线结果区', !noQueryLive.text.includes('Qoder 在线目录 ·') && !noQueryLive.text.includes('正在搜索 Qoder 在线目录'))
+check('未输入关键词时不请求也不显示在线结果区', !noQueryLive.text.includes('正在搜索 Qoder 在线目录') && !noQueryLive.text.includes('Qoder 在线'))
 
 const qoderSearched = render(liveStatesFor({ view: 'qoder', query: 'alpha', entries: [ONLINE_HIT] }))
 check('Qoder 视图沿用统一搜索词', qoderSearched.text.includes('在 Qoder 在线目录中搜索「alpha」'))
