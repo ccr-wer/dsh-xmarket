@@ -8,6 +8,7 @@ import {
   detailEntry,
   entryKind,
   renderInspectText,
+  renderInstallText,
   renderSearchText,
   searchEntries,
   summarizeEntry,
@@ -162,10 +163,20 @@ test('tool definitions expose handlers and render text blocks', async () => {
       calls.push(['inspect', args])
       return detailEntry(ENTRIES[0], {})
     },
+    install: async args => {
+      calls.push(['install', args])
+      return {
+        id: ENTRIES[0].id, name: ENTRIES[0].name, bundle: 'dsh-xmarket-claude-official-amd-skills',
+        installed: true, upgraded: false, previousVersion: '', version: '1.2.0',
+        skills: 5, commands: 0, agents: 0, hooks: 0, hooksDetected: false, mcp: 0, mcpEnabled: 0,
+        hooksEnabled: false, application: 'reload-required', nextStep: '已生效',
+      }
+    },
   }
-  const [searchTool, inspectTool] = buildToolDefinitions(handlers)
+  const [searchTool, inspectTool, installTool] = buildToolDefinitions(handlers)
   assert.equal(searchTool.name, 'xmarket_search')
   assert.equal(inspectTool.name, 'xmarket_inspect')
+  assert.equal(installTool.name, 'xmarket_install')
   assert.equal(typeof searchTool.output.render, 'function')
   assert.equal(typeof searchTool.output.schema, 'object')
 
@@ -181,6 +192,13 @@ test('tool definitions expose handlers and render text blocks', async () => {
   const inspectBlocks = inspectTool.output.render({}, detail)
   assert.match(inspectBlocks[0].text, /skills 5/)
   assert.match(inspectBlocks[0].text, /未安装/)
+
+  const installed = await installTool.execute({ id: 'claude-official:amd-skills', enableMcp: true })
+  assert.deepEqual(calls[2], ['install', { id: 'claude-official:amd-skills', enableMcp: true }])
+  const installBlocks = installTool.output.render({}, installed)
+  assert.match(installBlocks[0].text, /amd-skills 已安装为 dsh-xmarket-claude-official-amd-skills/)
+  assert.match(installBlocks[0].text, /skills 5/)
+  assert.match(installBlocks[0].text, /跨市场插件/)
 })
 
 test('tool parameter and output schemas stay inside the DSH keyword subset', () => {
@@ -188,8 +206,10 @@ test('tool parameter and output schemas stay inside the DSH keyword subset', () 
     'type', 'oneOf', 'properties', 'required', 'additionalProperties', 'items',
     'enum', 'const', 'description', 'title', 'default', 'examples',
   ])
-  const [searchTool, inspectTool] = buildToolDefinitions({ search: async () => ({}), inspect: async () => ({}) })
-  for (const tool of [searchTool, inspectTool]) {
+  const [searchTool, inspectTool, installTool] = buildToolDefinitions({
+    search: async () => ({}), inspect: async () => ({}), install: async () => ({}),
+  })
+  for (const tool of [searchTool, inspectTool, installTool]) {
     const visit = (node, path) => {
       assert.equal(typeof node, 'object', `${path} must be an object`)
       for (const key of Object.keys(node)) {
@@ -203,6 +223,27 @@ test('tool parameter and output schemas stay inside the DSH keyword subset', () 
   }
   assert.ok(searchTool.parameters.properties.market.enum.includes('qoder'))
   assert.deepEqual(inspectTool.parameters.required, ['id'])
+  assert.deepEqual(installTool.parameters.required, ['id'])
+  assert.equal(installTool.parameters.properties.enableMcp.default, false)
+  assert.equal(installTool.parameters.properties.enableHooks.default, false)
+})
+
+test('renderInstallText reports upgrade, MCP/hook opt-in and restart hints', () => {
+  const base = {
+    id: 'qoder-official:plugin:alpha', name: 'alpha', bundle: 'dsh-xmarket-qoder-official-alpha',
+    installed: true, upgraded: true, previousVersion: '1.0.0', version: '1.1.0',
+    skills: 1, commands: 0, agents: 0, hooks: 0, hooksDetected: true, mcp: 2, mcpEnabled: 0,
+    hooksEnabled: false, application: 'restart-required', nextStep: '需要重启 DSH 后生效',
+  }
+  const text = renderInstallText(base)
+  assert.match(text, /此前已装 1\.0\.0，已覆盖升级/)
+  assert.match(text, /检测到 2 个 MCP server 但未启用/)
+  assert.match(text, /检测到 Hooks 但未启用/)
+  assert.match(text, /需要重启 DSH 后生效/)
+  const enabled = renderInstallText({ ...base, upgraded: false, previousVersion: '', mcpEnabled: 2, hooks: 1, hooksDetected: true, hooksEnabled: true, nextStep: '已生效' })
+  assert.match(enabled, /MCP：已启用 2 个 server/)
+  assert.ok(!enabled.includes('未启用'))
+  assert.match(enabled, /已生效/)
 })
 
 test('renderSearchText handles empty results and notes', () => {
@@ -225,7 +266,7 @@ test('apply registers both tools when the host exposes a tool registry', () => {
     get: () => undefined,
   }
   apply(ctx)
-  assert.deepEqual(registered.map(tool => tool.name).sort(), ['xmarket_inspect', 'xmarket_search'])
+  assert.deepEqual(registered.map(tool => tool.name).sort(), ['xmarket_inspect', 'xmarket_install', 'xmarket_search'])
   for (const tool of registered) {
     assert.equal(typeof tool.execute, 'function')
     assert.equal(typeof tool.output.render, 'function')

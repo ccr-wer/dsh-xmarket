@@ -140,11 +140,12 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 |---|---|---|
 | `xmarket_search` | 按关键词 / 市场 / 类型搜索目录 | `query`、`market`（`claude`/`workbuddy`/`cursor`/`codex`/`qoder`）、`kind`（`plugin`/`skill`/`connector`）、`limit`（1-30，默认 10） |
 | `xmarket_inspect` | 用 id 查看单个条目的完整信息 | `id`（来自搜索结果的 `id` 字段） |
+| `xmarket_install` | 把条目转换并安装到当前 DSH profile | `id`、`enableMcp`（默认 `false`）、`enableHooks`（默认 `false`） |
 
 - 搜索同时覆盖 **快照目录**（`catalog.json`，读缓存不发网络请求）和 **Qoder 在线目录**（实时查询上游，不落盘）；Qoder 未登录或登录过期时只在结果里附一条说明，不影响快照结果。
 - 返回条目包含 `id`、名称、市场、类型、版本、描述、是否已安装、是否可导入；`xmarket_inspect` 额外返回组件数量（skills/commands/agents/hooks/MCP）、作者、许可、仓库地址和已安装的 Bundle 名。
-- **只读**：工具不提供安装/卸载动作，模型只能检索和推荐；安装仍需用户在设置页操作。后续如需让模型直接安装，可再加 `xmarket_install`，但要走同样的条目校验。
-- 实现上 `inject` 多声明了 `tools` 服务，注册时把两个工具定义直接交给 `ctx.tools.register()`。`@deepseek-ai/dsh-tools` 不在 profile 的依赖树里，所以没有用 `defineTool`，工具定义按宿主 `assertToolDefinition` 的要求手写（`parameters` 用 JSON Schema，`output` 必须带 `schema` 和 `render`）。
+- **`xmarket_install` 安装**：只在用户同意或明确要求后由模型调用；走和设置页相同的 `resolveTarget` / `liveEntry` 校验（Qoder 在线条目按 id 回查在线目录），所以模型只能装面板本身能装的条目。`enableMcp` / `enableHooks` 默认 `false`，需用户明确同意才传 `true`；只含 MCP 的 connector 条目不传 `enableMcp: true` 会直接报错。返回 bundle 名、各组件数量、是否覆盖升级（`upgraded` / `previousVersion`）以及是否需要重启；卸载仍在设置页「已安装」里操作。
+- 实现上 `inject` 多声明了 `tools` 服务，注册时把三个工具定义直接交给 `ctx.tools.register()`。`@deepseek-ai/dsh-tools` 不在 profile 的依赖树里，所以没有用 `defineTool`，工具定义按宿主 `assertToolDefinition` 的要求手写（`parameters` 用 JSON Schema，`output` 必须带 `schema` 和 `render`）。
 
 ### 找不到时的回退：DSH 社区插件市场
 
