@@ -1,6 +1,6 @@
 # dsh-xmarket
 
-在 DeepSeek Harness（DSH）的「设置」里增加一个「跨市场插件」分区，用来浏览 Claude Code、WorkBuddy、Qoder、Cursor 和 Codex 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
+在 DeepSeek Harness（DSH）的「设置」里增加一个「跨市场插件」分区，用来浏览 Claude Code、WorkBuddy、Qoder、Cursor、Codex 和 Antigravity 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
 
 当前范围刻意不包含：
 
@@ -9,7 +9,7 @@
 
 ## 它做什么
 
-1. 读取 `.claude-plugin/marketplace.json`、`.codebuddy-plugin/marketplace.json`、`.workbuddy-plugin/marketplace.json`、`.qoder-plugin/marketplace.json`、`.cursor-plugin/marketplace.json` 或 `.agents/plugins/marketplace.json`；
+1. 读取 `.claude-plugin/marketplace.json`、`.codebuddy-plugin/marketplace.json`、`.workbuddy-plugin/marketplace.json`、`.qoder-plugin/marketplace.json`、`.cursor-plugin/marketplace.json`、`.agents/plugins/marketplace.json` 或 Antigravity 的远程目录 `marketplace.json`；
 2. 统一成一份目录：来源、版本、许可证、组件、是否只含 MCP、是否可导入；
 3. 按需下载插件内容，解析 `plugin.json`、`SKILL.md`、`commands/*.md`、`hooks/hooks.json`、`.mcp.json`；
 4. 生成一个独立的 DSH Bundle：
@@ -28,6 +28,7 @@ MCP 服务器会被映射到 DSH 原生的 `ctx.mcpManager.register(name, entry)
 |---|---|
 | `command` + `args` + `env` + `cwd` | stdio 服务器，原样透传 |
 | `url` + `headers` | 远程服务器，原样透传 |
+| `serverUrl` + `headers`（Antigravity `mcp_config.json`） | 远程服务器，`serverUrl` 映射为 `url` |
 | `type` | 丢弃，由上面两组字段推断 |
 | `${CLAUDE_PLUGIN_ROOT}` 等 | 替换为 Bundle 内 `content/` 的绝对路径 |
 
@@ -68,12 +69,14 @@ dsh plugin --profile web add 'github:<owner>/dsh-xmarket'
 | Qoder 官方市场（账号目录） | Qoder API | `qoder://plugins`（需本机 Qoder 登录态，插件 222 / 技能 19,577） |
 | Cursor 官方目录 | GitHub | `cursor/plugins`（`.cursor-plugin/marketplace.json`，当前 331 条） |
 | Codex 官方目录 | GitHub | `openai/plugins`（`.agents/plugins/marketplace.json`，当前 65 条） |
+| Antigravity 官方插件市场 | 远程清单 | `www.gstatic.com/antigravity/plugins/marketplace.json`（当前 37 条） |
+| Antigravity 合作伙伴市场 | 远程清单 | `www.gstatic.com/antigravity/plugins-partners/marketplace.json`（当前 135 条） |
 
 ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用；解压做了 zip-slip 防护，拒绝绝对路径与越界条目。GitHub 镜像那一条是社区镜像，不是官方仓库。
 
 ### 目录随上游更新
 
-快照来源（Claude / WorkBuddy / Cursor / Codex / ZIP / 本地市场）不是一次写死的：每次刷新都会重新拉取上游的 `marketplace.json`。为避免只靠手动点「刷新目录」：
+快照来源（Claude / WorkBuddy / Cursor / Codex / Antigravity / ZIP / 本地市场）不是一次写死的：每次刷新都会重新拉取上游的 `marketplace.json`。为避免只靠手动点「刷新目录」：
 
 - 目录超过 **6 小时**（`updatedAt` 过期）后，打开面板或模型检索时会自动在后台重新拉取上游，面板轮询等待新目录写入；期间先展示旧快照，不阻塞界面；
 - 自动刷新间隔可用 `DSH_XMARKET_AUTO_REFRESH_MS` 调整（毫秒，设为 `0` 关闭自动刷新，回到纯手动）；
@@ -83,6 +86,8 @@ ZIP 来源会在首次刷新时下载并解压到 `cache/zips/`，之后复用�
 Cursor 仓库里有两份清单：`.claude-plugin/marketplace.json` 只有 2 条，`.cursor-plugin/marketplace.json` 才是全量（当前 331 条）。所以 Cursor 是独立市场类型，固定优先读 `.cursor-plugin`，不会被 Claude 路径抢先。Cursor 的 `source` 是裸相对路径（`teaching`、`third_party/agentline`），与 Claude 的 `./plugins/foo` 不同，两套写法都按市场仓库根目录解析；`rules/` 是 Cursor 专有目录，当前原样保留在 `content/`，不映射成 Skills。
 
 Codex 的市场清单在 `.agents/plugins/marketplace.json`（仓库或团队）和 `~/.agents/plugins/marketplace.json`（个人），插件清单位于 `.codex-plugin/plugin.json`。市场条目本身只有名称/来源/分类，没有描述和版本，所以刷新时会按条目读取各插件的 `.codex-plugin/plugin.json` 补全描述、显示名、版本、作者与许可证（远端结果在 `cache/codex-meta/` 缓存 6 小时，刷新更快；本地市场直接读盘）。条目的 `source` 有三种写法：`{ "source": "local", "path": "./plugins/foo" }`（相对市场根目录）、`{ "source": "url", "url": "https://github.com/..." }`（插件在仓库根）和 `{ "source": "git-subdir", "url": "...", "path": "./plugins/foo" }`（插件在子目录），三种都已支持。`source.path` 按 Codex 规范相对**市场根目录**解析（个人市场即家目录，不是 `.agents/plugins/`）。Codex 的 `.mcp.json` 既可能是直接映射，也可能是 `{ "mcp_servers": { ... } }` 包装，两种都能读；钩子命令里的 `${PLUGIN_ROOT}` 会被替换成转换后 `content/` 的实际路径。本机装了 Codex 时，插件会自动把 `~/.agents/plugins/marketplace.json` 探测为「Codex 个人市场」本地源；`~/.codex/skills/` 也照旧扫描为本地技能。
+
+Antigravity（Google 的 Agent IDE，中文社区称「反重力」）的插件目录托管在 gstatic 上：官方 `antigravity-plugins-official`（37 条）与合作伙伴 `antigravity-plugins-partners`（135 条）两份 `marketplace.json`，条目里的下载地址写成 `{ "type": "archive", "url": "....zip", "sha256": "..." }`。适配层把它归一成内部的 `archive` 来源（下载后校验 sha256 再解压），插件归档就是根目录 `plugin.json` + `skills/` + `mcp_config.json` + `rules/` + `agents/`，`plugin.json` 直接放在根目录，`layout.js` 原本就能识别。Antigravity 的 MCP 配置在 `mcp_config.json`（远程端点用 `serverUrl` 而不是 `url`），转换器两种键名都能读，映射进 DSH 的 `url` / `headers`；`rules/` 与 `agents/` 和 Cursor 一样保留在 `content/` 不注册。Antigravity 的全局技能目录 `~/.gemini/config/skills/` 也加入本地技能候选；已安装插件目录 `~/.gemini/config/plugins/` 里的插件可直接用「从本地目录导入」填插件目录。
 
 Qoder 有两套目录，别搞混：
 
@@ -104,7 +109,7 @@ Qoder 有两套目录，别搞混：
 
 上游仍提供 `GET /apphub/api/v1/extensions/categories?extension_type=<kind>&include_count=true`（14 / 19 个分类及计数），服务端按需查询时保留 `category` 参数，但设置页不再拉取分类计数，也不渲染分类 chips。
 
-面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Cursor / Codex / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。搜索框在快照视图与 Qoder 视图共用同一个；只有「已安装」视图有自己独立的搜索框，也只搜已安装的 Bundle。
+面板顶部只有一行筛选：`全部 / Claude / WorkBuddy / Cursor / Codex / Antigravity / Qoder / 已安装`（点 Qoder 进在线目录，点已安装进管理视图，其余进快照目录并作为过滤条件；没有在线来源时 Qoder 不显示）。搜索框在快照视图与 Qoder 视图共用同一个；只有「已安装」视图有自己独立的搜索框，也只搜已安装的 Bundle。
 
 ### 已安装管理
 
@@ -204,6 +209,7 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 | Qoder | `~/.qoder/skills/` | |
 | Trae / Trae CN | `~/.trae/skills/`、`~/.trae-cn/skills/` | 只扫描本地技能，不接 Trae 插件市场 |
 | Sclaw | `~/.sclaw/agent/skills/` | 支持它的 JSON 风格 frontmatter |
+| Antigravity | `~/.gemini/config/skills/` | 另外 `~/.gemini/config/plugins/` 可用「从本地目录导入」 |
 
 云端技能下载后的落盘形态不完全一致，扫描器都能识别：直接的 `<名称>/SKILL.md`、zip 解压多套一层目录的 `<名称>/<包装目录>/SKILL.md`、以及 `<集合>/skills/<技能>/SKILL.md`（最多向下找两层）。`SKILL.md` 的 frontmatter 同时支持 YAML、完整 JSON 对象和 Sclaw 那种不带花括号的 `"key": value` 行；描述缺失时回退读取同目录的 `_skillhub_meta.json`（`description_zh` / `description`）。同名技能会自动按目录名去重。本地技能目录每次读取状态都会重扫，下载完新技能后不需要手动刷新或手填路径。
 
