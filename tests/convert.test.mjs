@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -171,6 +171,149 @@ test('long plugin names still yield a legal MCP server name', async () => {
     }
     // 可读部分应该是 server 原名，而不是被插件 slug 挤掉
     assert.ok(servers.some(server => server.name.includes('demo-stdio')), servers.map(s => s.name).join(', '))
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('plugin manifest with root SKILL.md converts that skill', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'dsh-xmarket-'))
+  try {
+    const root = join(dataDir, 'src')
+    await mkdir(join(root, '.codebuddy-plugin'), { recursive: true })
+    await writeFile(join(root, '.codebuddy-plugin', 'plugin.json'), JSON.stringify({
+      name: 'root-skill-demo',
+      version: '1.2.0',
+      description: 'single skill plugin',
+    }))
+    await writeFile(join(root, 'SKILL.md'), [
+      '---',
+      'name: root-skill-demo',
+      'description: A plugin whose only skill sits at the package root.',
+      '---',
+      '',
+      '# Root Skill',
+      '',
+      'Use this skill.',
+    ].join('\n'))
+
+    const entry = entryFor('root-skill-demo', 'codebuddy')
+    const analysis = await analyzePlugin({ root, entry })
+    assert.equal(analysis.skills.length, 1)
+    assert.equal(analysis.skills[0].origin, 'SKILL.md')
+    assert.equal(analysis.skills[0].resourcePath, '.')
+
+    const preview = await inspectPlugin({ root, entry })
+    assert.equal(preview.skills.length, 1)
+    assert.ok(!preview.warnings.some(warning => warning.includes('Agents')))
+
+    const built = await convertPlugin({ root, entry, dataDir: join(dataDir, 'data') })
+    assert.equal(built.skills, 1)
+    const skills = await readJson(join(built.packageDir, 'skills.json'))
+    assert.equal(skills.length, 1)
+    assert.equal(skills[0].name, 'root-skill-demo')
+    assert.equal(skills[0].resourcePath, '.')
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('top-level <name>/SKILL.md collections are discovered', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'dsh-xmarket-'))
+  try {
+    const root = join(dataDir, 'src')
+    await mkdir(join(root, '.codebuddy-plugin'), { recursive: true })
+    await mkdir(join(root, 'alpha'), { recursive: true })
+    await mkdir(join(root, 'beta'), { recursive: true })
+    await writeFile(join(root, '.codebuddy-plugin', 'plugin.json'), JSON.stringify({ name: 'collection-demo' }))
+    await writeFile(join(root, 'README.md'), '# not a skill')
+    await writeFile(join(root, 'alpha', 'SKILL.md'), '---\nname: alpha\ndescription: Alpha skill.\n---\n\nAlpha body.')
+    await writeFile(join(root, 'beta', 'SKILL.md'), '---\nname: beta\ndescription: Beta skill.\n---\n\nBeta body.')
+
+    const entry = entryFor('collection-demo', 'codebuddy')
+    const built = await convertPlugin({ root, entry, dataDir: join(dataDir, 'data') })
+    assert.equal(built.skills, 2)
+    const skills = await readJson(join(built.packageDir, 'skills.json'))
+    assert.deepEqual(skills.map(item => item.name).sort(), ['alpha', 'beta'])
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('agents are registered as skills and names stay unique', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'dsh-xmarket-'))
+  try {
+    const root = join(dataDir, 'src')
+    await mkdir(join(root, '.codebuddy-plugin'), { recursive: true })
+    await mkdir(join(root, 'skills', 'reviewer'), { recursive: true })
+    await mkdir(join(root, 'agents'), { recursive: true })
+    await writeFile(join(root, '.codebuddy-plugin', 'plugin.json'), JSON.stringify({
+      name: 'agents-demo',
+      version: '1.0.0',
+      description: 'agents only plugin',
+    }))
+    await writeFile(join(root, 'skills', 'reviewer', 'SKILL.md'), [
+      '---',
+      'name: reviewer',
+      'description: Existing skill with the same name as an agent.',
+      '---',
+      '',
+      'Skill body.',
+    ].join('\n'))
+    await writeFile(join(root, 'agents', 'reviewer.md'), [
+      '---',
+      'name: reviewer',
+      'description: Reviews pull requests.',
+      '---',
+      '',
+      'You are a careful reviewer.',
+    ].join('\n'))
+    await writeFile(join(root, 'agents', 'writer.md'), [
+      '---',
+      'name: writer',
+      'description: Writes documentation.',
+      '---',
+      '',
+      'You are a technical writer.',
+    ].join('\n'))
+
+    const entry = entryFor('agents-demo', 'codebuddy')
+    const preview = await inspectPlugin({ root, entry })
+    assert.equal(preview.agents.length, 2)
+    assert.ok(preview.warnings.some(warning => warning.includes('将作为技能注册')))
+
+    const built = await convertPlugin({ root, entry, dataDir: join(dataDir, 'data') })
+    assert.equal(built.skills, 1)
+    assert.equal(built.agents, 2)
+    assert.equal(built.agentSkills, 2)
+    const skills = await readJson(join(built.packageDir, 'skills.json'))
+    assert.deepEqual(skills.map(item => item.name).sort(), ['reviewer', 'reviewer-2', 'writer'])
+    const writer = skills.find(item => item.name === 'writer')
+    assert.equal(writer.description, 'Writes documentation.')
+    assert.match(writer.content, /You are a technical writer\./)
+    assert.equal(writer.resourcePath, 'agents')
+    assert.equal(writer.source, 'custom')
+    assert.equal(writer.provider, 'xmarket')
+    assert.match(await readFile(join(built.packageDir, 'README.md'), 'utf8'), /已作为技能注册/)
+    const meta = await readJson(join(built.packageDir, 'xmarket-meta.json'))
+    assert.equal(meta.agents, 2)
+    assert.equal(meta.agentSkills, 2)
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('empty plugin reports a component error without blaming agents', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'dsh-xmarket-'))
+  try {
+    const root = join(dataDir, 'src')
+    await mkdir(join(root, '.codebuddy-plugin'), { recursive: true })
+    await writeFile(join(root, '.codebuddy-plugin', 'plugin.json'), JSON.stringify({ name: 'empty-demo' }))
+    const entry = entryFor('empty-demo', 'codebuddy')
+    await assert.rejects(
+      () => convertPlugin({ root, entry, dataDir: join(dataDir, 'data') }),
+      error => /没有可转换的/.test(error.message) && !/Agents 暂不/.test(error.message),
+    )
   } finally {
     await rm(dataDir, { recursive: true, force: true })
   }

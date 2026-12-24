@@ -1,11 +1,11 @@
 # dsh-xmarket
 
-在 DeepSeek Harness（DSH）的「设置」里增加一个「跨市场插件」分区，用来浏览 Claude Code、WorkBuddy、Qoder、Cursor、Codex 和 Antigravity 插件，并把其中的 **Skills、Commands、Hooks、MCP** 转换为 DSH Bundle。
+在 DeepSeek Harness（DSH）的「设置」里增加一个「跨市场插件」分区，用来浏览 Claude Code、WorkBuddy、Qoder、Cursor、Codex 和 Antigravity 插件，并把其中的 **Skills、Commands、Agents、Hooks、MCP** 转换为 DSH Bundle。
 
 当前范围刻意不包含：
 
 - Trae：IDE 扩展与 MCP 都不在 v1；
-- Agents：会随插件内容一起保留，但暂不注册为 DSH 子代理。
+- Agents：会注册为普通技能（不是独立子代理，原宿主的模型/工具限制不生效）。
 
 ## 它做什么
 
@@ -166,8 +166,7 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 
 「预览」按钮走 `POST /xmarket/api/inspect`：下载并分析插件，但**不生成包、不安装**。返回：
 
-- 将注册的 Skills / Commands 名称
-- Agents（保留但不注册）
+- 将注册的 Skills / Commands / Agents 名称（Agents 会转为技能注册）
 - Hooks 的触发事件与**将要执行的命令原文**（含超时），无论当前是否勾选启用
 - 每个 MCP server 的原始 `command` + `args`（或 `url`），以及 env / headers 的键名
 - 风险提示，例如远程 MCP 在 DSH 上不支持 OAuth、Hooks 会以宿主权限执行命令
@@ -185,7 +184,7 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 
 | 布局 | 特征 | 处理方式 |
 |---|---|---|
-| `plugin` | 有 `plugin.json`（`.claude-plugin` / `.codebuddy-plugin` / `.qoder-plugin` / 根目录） | 按清单声明收集 Skills / Commands / Agents / MCP / Hooks |
+| `plugin` | 有 `plugin.json`（`.claude-plugin` / `.codebuddy-plugin` / `.qoder-plugin` / 根目录） | 按清单声明收集 Skills / Commands / Agents / MCP / Hooks；清单未声明 `skills` 时兼容根目录 `SKILL.md`、顶层 `<名称>/SKILL.md` 集合；Agents 转为技能注册 |
 | `standalone-skill` | 根目录直接放 `SKILL.md`，无清单 | 合成一个技能，目录整体作为资源（scripts / references 保留） |
 | `skills-dir` | 有 `skills/` 容器但无清单 | 收集其中的 `SKILL.md` |
 | `unknown` | 都不匹配 | 预览时如实报告，不生成包 |
