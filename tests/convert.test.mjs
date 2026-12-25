@@ -240,7 +240,7 @@ test('top-level <name>/SKILL.md collections are discovered', async () => {
   }
 })
 
-test('agents are registered as skills and names stay unique', async () => {
+test('agents become subagent presets with mapped tools', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'dsh-xmarket-'))
   try {
     const root = join(dataDir, 'src')
@@ -264,6 +264,7 @@ test('agents are registered as skills and names stay unique', async () => {
       '---',
       'name: reviewer',
       'description: Reviews pull requests.',
+      'tools: Read, Grep, Bash, WebSearch, LSP',
       '---',
       '',
       'You are a careful reviewer.',
@@ -274,30 +275,109 @@ test('agents are registered as skills and names stay unique', async () => {
       'description: Writes documentation.',
       '---',
       '',
-      'You are a technical writer.',
+      'You are a technical writer for {{CompanyName}}.',
     ].join('\n'))
 
     const entry = entryFor('agents-demo', 'codebuddy')
     const preview = await inspectPlugin({ root, entry })
     assert.equal(preview.agents.length, 2)
-    assert.ok(preview.warnings.some(warning => warning.includes('将作为技能注册')))
+    assert.equal(preview.agentPresets.length, 2)
+    assert.match(preview.subagentTool, /^xmarket_subagent_[a-z0-9]+$/)
+    assert.ok(preview.warnings.some(warning => warning.includes('将注册为子代理 preset') && warning.includes(preview.subagentTool)))
+    assert.ok(preview.warnings.some(warning => warning.includes('LSP')))
 
     const built = await convertPlugin({ root, entry, dataDir: join(dataDir, 'data') })
     assert.equal(built.skills, 1)
     assert.equal(built.agents, 2)
-    assert.equal(built.agentSkills, 2)
+    assert.equal(built.agentPresets, 2)
+    assert.equal(built.subagentTool, preview.subagentTool)
     const skills = await readJson(join(built.packageDir, 'skills.json'))
-    assert.deepEqual(skills.map(item => item.name).sort(), ['reviewer', 'reviewer-2', 'writer'])
-    const writer = skills.find(item => item.name === 'writer')
-    assert.equal(writer.description, 'Writes documentation.')
-    assert.match(writer.content, /You are a technical writer\./)
-    assert.equal(writer.resourcePath, 'agents')
-    assert.equal(writer.source, 'custom')
-    assert.equal(writer.provider, 'xmarket')
-    assert.match(await readFile(join(built.packageDir, 'README.md'), 'utf8'), /已作为技能注册/)
+    assert.deepEqual(skills.map(item => item.name), ['reviewer'])
+
+    const patch = await readFile(join(built.packageDir, 'cordis.patch.yml'), 'utf8')
+    assert.match(patch, /name: ['"]@deepseek-ai\/dsh-tool-subagent['"]/)
+    assert.ok(patch.includes(`toolName: "${built.subagentTool}"`))
+    assert.match(patch, /allowedAgentPresets:/)
+    assert.equal((patch.match(/name: ['"]@deepseek-ai\/dsh-agent-preset['"]/g) || []).length, 2)
+    const reviewerId = preview.agentPresets.find(item => item.name.endsWith('/ reviewer')).id
+    const writerId = preview.agentPresets.find(item => item.name.endsWith('/ writer')).id
+    assert.ok(patch.includes(`- "${reviewerId}"`))
+    assert.ok(patch.includes(`- "${writerId}"`))
+    assert.ok(patch.includes(`agentPreset: "${reviewerId}"`))
+    // persona + mapped tools: reviewer lists Read/Grep/Bash/WebSearch, not Todo
+    const reviewerBlock = patch.slice(patch.indexOf(`id: "${reviewerId}"`), patch.indexOf(`id: "${writerId}"`))
+    assert.match(reviewerBlock, /name: ['"]@deepseek-ai\/dsh-persona['"]/)
+    assert.match(reviewerBlock, /prefix: "You are a careful reviewer\."/)
+    assert.match(reviewerBlock, /name: ['"]@deepseek-ai\/dsh-tool-fs['"]/)
+    assert.match(reviewerBlock, /name: ['"]@deepseek-ai\/dsh-tool-fs-search['"]/)
+    assert.match(reviewerBlock, /name: ['"]@deepseek-ai\/dsh-tool-(bash|pwsh)['"]/)
+    assert.match(reviewerBlock, /name: ['"]@deepseek-ai\/dsh-tool-web['"]/)
+    assert.doesNotMatch(reviewerBlock, /dsh-tool-todo/)
+    // agents without tools inherit the default toolset; literal {{ is escaped
+    const writerBlock = patch.slice(patch.indexOf(`id: "${writerId}"`))
+    assert.match(writerBlock, /name: ['"]@deepseek-ai\/dsh-tool-todo['"]/)
+    assert.match(writerBlock, /name: ['"]@deepseek-ai\/dsh-tool-skill['"]/)
+    assert.ok(writerBlock.includes('{ {CompanyName}}'))
+    assert.ok(!writerBlock.includes('{{'))
+
+    const index = await readFile(join(built.packageDir, 'index.js'), 'utf8')
+    assert.match(index, /systemPrompt\.section/)
+    assert.match(index, /interpolate: false/)
+    assert.ok(index.includes(built.subagentTool))
+    assert.ok(index.includes(reviewerId))
+
+    assert.match(await readFile(join(built.packageDir, 'README.md'), 'utf8'), /已注册为子代理 preset/)
     const meta = await readJson(join(built.packageDir, 'xmarket-meta.json'))
     assert.equal(meta.agents, 2)
-    assert.equal(meta.agentSkills, 2)
+    assert.equal(meta.agentPresets, 2)
+    assert.equal(meta.subagentTool, built.subagentTool)
+    assert.equal(meta.agentPresetList.length, 2)
+    assert.deepEqual(meta.agentPresetList.find(item => item.name.endsWith('/ reviewer')).ignoredTools, ['LSP'])
+  } finally {
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('agent presets keep ids unique and honor an explicit empty tool list', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'dsh-xmarket-'))
+  try {
+    const root = join(dataDir, 'src')
+    await mkdir(join(root, '.codebuddy-plugin'), { recursive: true })
+    await mkdir(join(root, 'agents'), { recursive: true })
+    await writeFile(join(root, '.codebuddy-plugin', 'plugin.json'), JSON.stringify({ name: 'dup-agents' }))
+    await writeFile(join(root, 'agents', 'a.md'), [
+      '---',
+      'name: Reviewer',
+      'description: First reviewer.',
+      'tools: [Edit, MultiEdit, Read]',
+      '---',
+      '',
+      'First.',
+    ].join('\n'))
+    await writeFile(join(root, 'agents', 'b.md'), [
+      '---',
+      'name: reviewer',
+      'description: Second reviewer.',
+      'tools: []',
+      '---',
+      '',
+      'Second.',
+    ].join('\n'))
+
+    const entry = entryFor('dup-agents', 'codebuddy')
+    const analysis = await analyzePlugin({ root, entry })
+    assert.equal(analysis.agentPresets.length, 2)
+    const ids = analysis.agentPresets.map(item => item.id)
+    assert.equal(new Set(ids).size, 2)
+    assert.match(ids[0], /-reviewer$/)
+    assert.match(ids[1], /-reviewer-2$/)
+
+    const first = analysis.agentPresets[0]
+    assert.deepEqual(first.rows.map(row => row.id), ['persona', 'tool-fs'])
+    assert.deepEqual(first.rows[1].config, { read: true, readImage: true, write: false, edit: true, applyPatch: false })
+
+    const second = analysis.agentPresets[1]
+    assert.deepEqual(second.rows.map(row => row.id), ['persona'])
   } finally {
     await rm(dataDir, { recursive: true, force: true })
   }

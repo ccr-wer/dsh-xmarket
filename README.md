@@ -4,21 +4,48 @@
 
 当前范围刻意不包含：
 
-- Trae：IDE 扩展与 MCP 都不在 v1；
-- Agents：会注册为普通技能（不是独立子代理，原宿主的模型/工具限制不生效）。
+- Trae：IDE 扩展与 MCP 都不在 v1。
+
+Agents 会注册为真正的 DSH 子代理：每个 `agents/*.md` 生成一个 Agent Preset（正文作为 persona，`tools:` 映射为 DSH 工具插件），并注册一个 `xmarket_subagent_*` 工具供模型按 `agent_preset` 启动。原宿主的 `model:` 字段不生效（沿用父代理模型），DSH 没有对应工具的名称（如 `LSP`）会被忽略并在预览里列出。
 
 ## 它做什么
 
 1. 读取 `.claude-plugin/marketplace.json`、`.codebuddy-plugin/marketplace.json`、`.workbuddy-plugin/marketplace.json`、`.qoder-plugin/marketplace.json`、`.cursor-plugin/marketplace.json`、`.agents/plugins/marketplace.json` 或 Antigravity 的远程目录 `marketplace.json`；
 2. 统一成一份目录：来源、版本、许可证、组件、是否只含 MCP、是否可导入；
-3. 按需下载插件内容，解析 `plugin.json`、`SKILL.md`、`commands/*.md`、`hooks/hooks.json`、`.mcp.json`；
+3. 按需下载插件内容，解析 `plugin.json`、`SKILL.md`、`commands/*.md`、`agents/*.md`、`hooks/hooks.json`、`.mcp.json`；
 4. 生成一个独立的 DSH Bundle：
    - `skills.json`：注册为 DSH 运行时技能；
    - `mcp.json`：MCP 服务器清单（仅勾选后生成）；
-   - `index.js`：Host 插件，调用 `ctx.skills.register()` 和 `ctx.mcpManager.register()`；
+   - `index.js`：Host 插件，调用 `ctx.skills.register()` 和 `ctx.mcpManager.register()`，并注册一段说明本插件子代理 preset 的提示词；
    - `content/`：保留原插件全部内容，供脚本和相对资源使用；
-   - `cordis.patch.yml`：声明 Bundle，可选挂载 Claude Hooks 桥；
+   - `cordis.patch.yml`：声明 Bundle，可选挂载 Claude Hooks 桥；有 Agents 时追加 `xmarket_subagent_*` 委派工具和每个 Agent 的 `@deepseek-ai/dsh-agent-preset` 行；
 5. 调用 DSH 的 `pluginManager.installBundle()` 安装到当前 profile。
+
+## Agents 子代理
+
+`agents/*.md` 会转换成 DSH 原生的 Agent Preset + 一个委派工具：
+
+- **Preset**：每个 Agent 一行 `@deepseek-ai/dsh-agent-preset`，id 为 `xmarket-<插件短哈希>-<agent 名>`，正文作为 `@deepseek-ai/dsh-persona` 的 `prefix`，`tools:` 映射成 DSH 工具插件（见下表）。没有 `tools:` 字段时给默认工具集（文件读写、搜索、shell、Web、Todo、Skill）；`tools: []` 则只有 persona。
+- **委派工具**：每个插件注册一个 host 级 `@deepseek-ai/dsh-tool-subagent` 行，工具名 `xmarket_subagent_<短哈希>`，`allowedAgentPresets` 只包含本插件的 preset（默认 preset 是第一个 Agent）。模型调用时用 `agent_preset` 选择子代理，子代理在独立上下文里运行并把结果返回父代理。
+- **提示词**：生成的 `index.js` 往系统提示词里加一段（`interpolate: false`），列出可用 preset 及其描述，模型不必靠猜 id 选子代理。
+- **转义**：Agent 正文里若有字面 `{{...}}`（给其它宿主用的模板），会改写成 `{ {...}}`，避免 DSH 提示词插值的严格校验把 preset 挂载搞挂。
+
+| 原 `tools:` 名称 | DSH 工具插件 |
+|---|---|
+| `Read` / `NotebookRead` / `LS` | `@deepseek-ai/dsh-tool-fs`（只开 `read`） |
+| `Write` | `@deepseek-ai/dsh-tool-fs`（只开 `write`） |
+| `Edit` / `MultiEdit` / `NotebookEdit` | `@deepseek-ai/dsh-tool-fs`（只开 `edit`，不开 `apply_patch`） |
+| `Grep` / `Glob` | `@deepseek-ai/dsh-tool-fs-search` |
+| `Bash` / `Shell` | Windows 上为 `@deepseek-ai/dsh-tool-pwsh`，其余平台为 `@deepseek-ai/dsh-tool-bash`，并附带 `tool-jobs` |
+| `BashOutput` / `KillShell` | `@deepseek-ai/dsh-tool-jobs` |
+| `WebSearch` / `WebFetch` | `@deepseek-ai/dsh-tool-web`（按需只开 search 或 fetch） |
+| `TodoWrite` | `@deepseek-ai/dsh-tool-todo` |
+| `Skill` | `@deepseek-ai/dsh-tool-skill` |
+| `AskUserQuestion` | `@deepseek-ai/dsh-tool-ask-user` |
+| `mcp__*` | 不单独映射（MCP 导入后工具全局可见），预览不报忽略 |
+| `LSP`、`Task`、`SendMessage` 等 | DSH 无对应工具，忽略并在预览警告里列出 |
+
+限制：原 frontmatter 的 `model:` 不生效（子代理沿用父代理模型）；preset 会出现在 DSH 的 Agent Preset 选择器里（排序靠后），大合集插件（如 100 个 Agent）会注册较多 preset。子代理的递归深度由 DSH 的 subagent depth 设置限制（默认 1 层）。
 
 ## MCP 导入
 
@@ -166,7 +193,7 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 
 「预览」按钮走 `POST /xmarket/api/inspect`：下载并分析插件，但**不生成包、不安装**。返回：
 
-- 将注册的 Skills / Commands / Agents 名称（Agents 会转为技能注册）
+- 将注册的 Skills / Commands 名称，以及将注册为子代理 preset 的 Agents（含 preset id 与工具名）
 - Hooks 的触发事件与**将要执行的命令原文**（含超时），无论当前是否勾选启用
 - 每个 MCP server 的原始 `command` + `args`（或 `url`），以及 env / headers 的键名
 - 风险提示，例如远程 MCP 在 DSH 上不支持 OAuth、Hooks 会以宿主权限执行命令
@@ -184,7 +211,7 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 
 | 布局 | 特征 | 处理方式 |
 |---|---|---|
-| `plugin` | 有 `plugin.json`（`.claude-plugin` / `.codebuddy-plugin` / `.qoder-plugin` / 根目录） | 按清单声明收集 Skills / Commands / Agents / MCP / Hooks；清单未声明 `skills` 时兼容根目录 `SKILL.md`、顶层 `<名称>/SKILL.md` 集合；Agents 转为技能注册 |
+| `plugin` | 有 `plugin.json`（`.claude-plugin` / `.codebuddy-plugin` / `.qoder-plugin` / 根目录） | 按清单声明收集 Skills / Commands / Agents / MCP / Hooks；清单未声明 `skills` 时兼容根目录 `SKILL.md`、顶层 `<名称>/SKILL.md` 集合；Agents 注册为子代理 preset |
 | `standalone-skill` | 根目录直接放 `SKILL.md`，无清单 | 合成一个技能，目录整体作为资源（scripts / references 保留） |
 | `skills-dir` | 有 `skills/` 容器但无清单 | 收集其中的 `SKILL.md` |
 | `unknown` | 都不匹配 | 预览时如实报告，不生成包 |
