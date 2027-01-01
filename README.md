@@ -47,6 +47,32 @@ Agents 会注册为真正的 DSH 子代理：每个 `agents/*.md` 生成一个 A
 
 限制：原 frontmatter 的 `model:` 不生效（子代理沿用父代理模型）；preset 会出现在 DSH 的 Agent Preset 选择器里（排序靠后），大合集插件（如 100 个 Agent）会注册较多 preset。子代理的递归深度由 DSH 的 subagent depth 设置限制（默认 1 层）。
 
+## 渐进式启动（多插件冷启动加速）
+
+当通过本插件转换并安装了较多插件包（尤其是带大量子代理 preset 的包）时，DSH 首启会同时 import 并挂载全部行（每个 preset 都是独立 loader 行，叠加 `tool-subagent` 与客户端模块注册表的反复扫描，首屏会被拖到几十秒）。渐进式启动把这些行**推迟到宿主完成启动后再小批平滑放行**：
+
+- **只推迟本插件生成的行**：每个生成包 `cordis.patch.yml` 的顶层行（主行、Hooks、`tool-subagent` 委派行、每个 preset 行）带有 `disabled: !!js` 门表达式，不含其它插件的行。xmarket 生成的行只消费宿主服务（`skills` / `agentPresets` / `mcpManager`），不对外提供服务，因此不会把其它插件卡在 `inject` 等待上。
+- **首启审计兼容**：被门挡住的行没有 fiber 和加载任务，`ctx.loader.await()` 不等它们，DSH 启动审计也会跳过 disabled 条目；宿主先完成自身初始化并发布 Web 入口。
+- **等真正的宿主就绪信号**：等 `appReady`（`boot()` 完成 `loader.await()` 与启动审计后触发）并经过一段 loader 任务静默期才开始放行。不直接用单次 `loader.await()`，因为启动早期 PENDING fiber 尚未产生任务，单次 `await()` 会在 1 秒内假就绪。
+- **按包原子、按小批平滑放行**：主行 / Hooks / 委派行 / preset 永远按**整个插件包**一起释放，不会半加载；默认每批最多 2 个包且不超过 12 行，批内并发 `refresh()`、批间 sleep 让出主线程；小包在前、大合集在后。超过 20s 预算不会一次性倾倒剩余包，而是自动改为后台慢速间隔继续放行，直至全部加载完。
+- **实测（46 个本插件包 / 302 个行 / 221 个 preset，4 轮交错冷启动中位数）**：
+  - 宿主 `loader.await()` 首次就绪：23.4s → 16.9s（快约 6.5s）；
+  - 端口开始监听可连：22.6s → 16.1s（快约 6.5s）；
+  - 带会话首页 HTTP 200（首屏可打开）：31.2s → 25.4s（快约 5.8s）；
+  - 后台 39 批全部放行后 302 行 100% 激活，0 导入失败。插件越少收益越小，只有 1–2 个包时可忽略。
+- **Fail-open（绝不卡住插件）**：
+  - 初始化后门表达式只做 O(1) 状态判断（`state.enabled` + `Set.has`）且整体 `try/catch`，异常一律返回 `false`（照常加载）；
+  - `dsh-xmarket` 主行不存在或被用户禁用 → 所有门立即失效；
+  - 进程启动超过 15 秒主插件仍未初始化（且共享状态未建立）→ 门自动失效；
+  - 编排器报错或运行中途被禁用/卸载 → 立即设置 `enabled:false` 并放行全部挂起行；
+  - 进程内一旦完成本轮放行（`done: true`），后续热重载或新装插件都照常立即加载，不再二次推迟。
+
+**开关与生效方式**：
+
+- 默认开启。面板「来源与本地导入」→「启动加速（渐进式加载）」里有开关，本次启动推迟了多少包、分几批加载可在同一位置看到；门控本身不依赖主插件 fiber 进入 ACTIVE。
+- 只改本插件自己的配置文件（`~/.dsh/xmarket/progressive-boot.json`）和生成包目录里的 `cordis.patch.yml`，**从不修改 profile 的 `package.json` / `cordis.patch.yml`**，因此不会触发 HMR 配置重放循环。
+- 老版本已生成的磁盘包会在首次运行时自动补齐门行（幂等、带字节级往返校验）。改动在**下次重启 DSH 冷启动**时生效；用户在面板手动 `disabled: true` 的某一行仍然优先保持禁用。
+
 ## MCP 导入
 
 MCP 服务器会被映射到 DSH 原生的 `ctx.mcpManager.register(name, entry)`，只透传 `McpManagedServerEntry` 认识的字段：
@@ -193,7 +219,7 @@ Qoder 的条目全是 `source: archive`，即一个 CDN 上的独立 zip（`down
 
 「预览」按钮走 `POST /xmarket/api/inspect`：下载并分析插件，但**不生成包、不安装**。返回：
 
-- 将注册的 Skills / Commands 名称，以及将注册为子代理 preset 的 Agents（含 preset id 与工具名）
+- 将注册的 Skills / Commands / Agents 名称（Agents 标注「将注册为子代理 preset」）；preset id 与工具映射在安装后写入 `xmarket-meta.json`
 - Hooks 的触发事件与**将要执行的命令原文**（含超时），无论当前是否勾选启用
 - 每个 MCP server 的原始 `command` + `args`（或 `url`），以及 env / headers 的键名
 - 风险提示，例如远程 MCP 在 DSH 上不支持 OAuth、Hooks 会以宿主权限执行命令

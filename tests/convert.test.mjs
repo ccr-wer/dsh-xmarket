@@ -363,14 +363,23 @@ test('agent presets keep ids unique and honor an explicit empty tool list', asyn
       '',
       'Second.',
     ].join('\n'))
+    await writeFile(join(root, 'agents', 'c.md'), [
+      '---',
+      'name: Reviewer 2',
+      'description: Name slugifies to the same base as the second suffix.',
+      '---',
+      '',
+      'Third.',
+    ].join('\n'))
 
     const entry = entryFor('dup-agents', 'codebuddy')
     const analysis = await analyzePlugin({ root, entry })
-    assert.equal(analysis.agentPresets.length, 2)
+    assert.equal(analysis.agentPresets.length, 3)
     const ids = analysis.agentPresets.map(item => item.id)
-    assert.equal(new Set(ids).size, 2)
+    assert.equal(new Set(ids).size, 3)
     assert.match(ids[0], /-reviewer$/)
     assert.match(ids[1], /-reviewer-2$/)
+    assert.match(ids[2], /-reviewer-2-2$/)
 
     const first = analysis.agentPresets[0]
     assert.deepEqual(first.rows.map(row => row.id), ['persona', 'tool-fs'])
